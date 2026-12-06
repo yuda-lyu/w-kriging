@@ -146,7 +146,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WKriging.mjs.html">WKriging.mjs</a>, <a href="WKriging.mjs.html#line173">line 173</a>
+        <a href="WKriging.mjs.html">WKriging.mjs</a>, <a href="WKriging.mjs.html#line210">line 210</a>
     </li></ul></dd>
     
 
@@ -256,7 +256,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入二維座標加觀測數據點陣列，為[{x:x1,y:y1,z:z1},{x:x2,y:y2,z:z2},...]點物件之陣列，或可為[[x1,y1,z1],[x2,y2,z2],...]點陣列之陣列，亦可支援三維座標加觀測數據點陣列，為[{x:x1,y:y1,z:z1,v:v1},{x:x2,y:y2,z:z2,v:v2},...]點物件之陣列，或可為[[x1,y1,z1,v1],[x2,y2,z2,v2],...]點陣列之陣列</p></td>
+            <td class="description last"><p>輸入二維座標加觀測數據點陣列，為[{x:x1,y:y1,z:z1},{x:x2,y:y2,z:z2},...]點物件之陣列，或可為[[x1,y1,z1],[x2,y2,z2],...]點陣列之陣列，亦可支援三維座標加觀測數據點陣列，為[{x:x1,y:y1,z:z1,v:v1},{x:x2,y:y2,z:z2,v:v2},...]點物件之陣列，或可為[[x1,y1,z1,v1],[x2,y2,z2,v2],...]點陣列之陣列。點之各欄位(x、y、z、v)須為有效數字：有限之數字或十進位數字字串(可帶頭尾空白、正負號、小數點、科學記號，如' 12 '、'-.5'、'1e3')，轉為數值後才交給kriging.exe；Infinity、-Infinity、NaN、'Infinity'、'0x10'(十六進位、二進位與八進位寫法)、標記字串('-'、'NP'、'')、null、布林、物件、BigInt皆為無效。維度判定：任一數據點有有效之v即為三維，三維時每個數據點皆須有x、y、z、v，缺v者不會被靜默當成二維；全部數據點皆無有效之v為二維，每個數據點須有x、y、z。任一數據點之必要欄位無效，整批reject</p></td>
         </tr>
 
     
@@ -295,7 +295,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入二維座標點陣列或點物件，為[{x:x1,y:y1},{x:x2,y:y2},...]點物件之陣列，或{x:x1,y:y1}點物件，亦可支援三維座標點陣列或點物件，為[{x:x1,y:y1,z:z1},{x:x2,y:y2,z:z2},...]點物件之陣列，或{x:x1,y:y1,z:z1}點物件</p></td>
+            <td class="description last"><p>輸入二維座標點陣列或點物件，為[{x:x1,y:y1},{x:x2,y:y2},...]點物件之陣列，或{x:x1,y:y1}點物件，亦可支援三維座標點陣列或點物件，為[{x:x1,y:y1,z:z1},{x:x2,y:y2,z:z2},...]點物件之陣列，或{x:x1,y:y1,z:z1}點物件。欄位須為有效數字(定義同psSrc)，二維需x、y，三維(依psSrc判定)需x、y、z，任一內插點之必要欄位無效，整批reject(回傳須與內插點逐筆對位，不略過)</p></td>
         </tr>
 
     
@@ -335,7 +335,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，預設{}</p>
+            <td class="description last"><p>輸入設定物件，須為一般物件，非一般物件(陣列、函數、類別實例等)視為未給而全部採預設，各鍵之值非預期亦視為未給而採預設(不報錯)，預設{}</p>
                 <h6>Properties</h6>
                 
 
@@ -361,6 +361,86 @@
     </thead>
 
     <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否於opt之鍵非預期而改用預設時輸出警告(警告只含鍵名與預設，不含值)布林值，須恰為true才生效，預設false</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入警告輸出函數，格式為(msg, { fn, reason, key })=&gt;{}，僅opt.debug為true時有用，未給則用console.warn，預設null</p></td>
+        </tr>
+
     
 
         <tr>
@@ -598,7 +678,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入變異圖統計直條圖數量整數，其定義詳見pykrige，預設9</p></td>
+            <td class="description last"><p>輸入變異圖統計直條圖數量整數，其定義詳見pykrige，須為不小於1之整數(整數字串如'5'亦可，轉為數值)，0、負數、小數(如2.7)、Infinity、非數字等視為未給，預設9</p></td>
         </tr>
 
     
@@ -631,7 +711,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(字串；取不到kriging.exe時為<code>[錯誤碼] 說明</code>，離線缺檔(E_OFFLINE_MISSING)之說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WKriging.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath)</p>
+    <p>回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(一律為字串；psSrc、psTar之點無效時為固定詞彙<code>invalid psSrc[索引]: must be a point with valid x, y and z</code>(三維為<code>x, y, z and v</code>)與<code>invalid psTar[索引]: must be a point with valid x and y</code>(三維為<code>x, y and z</code>；psTar為單一點物件時不帶索引)，不含輸入值，先於取得kriging.exe與寫檔，不起kriging.exe；暫存之輸入檔寫入失敗時為固定詞彙<code>failed to write the input file</code>(帶系統錯誤碼時為<code>[錯誤碼] failed to write the input file</code>)，不帶路徑；取不到kriging.exe時為<code>[錯誤碼] 說明</code>，離線缺檔(E_OFFLINE_MISSING)之說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WKriging.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath)</p>
 </div>
 
 
@@ -1003,7 +1083,7 @@ test()
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 05 2026 16:07:07 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 06 2026 21:38:38 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
