@@ -8,6 +8,7 @@
 
 - 現況: 已實作(僅 Windows):以 `kriging.exe`(PyInstaller 建置,原始碼 `srcPython/`,基於 python `pykrige`)進行二維/三維克利金內外插.`src/WKriging.mjs` 為主檔(UMD `dist/w-kriging.umd.js` 為 `module.exports = 函數`).執行期之 json 交換檔寫 `os.tmpdir()`.
 - 測試: `test/2d.test.mjs`、`test/3d.test.mjs`(以本機鏡像離線供檔,不連外網).
+- 輸入檢測(R-INPUT-01,2026-12-06,工作樹,未發布):點之 `x`、`y`、`z`、`v` 以 `isenum` 判定並以 `Number` 轉值(不再收 `Infinity`、`'0x10'` 等);維度由全部數據點判定(任一點有有效 `v` 即 3d,缺 `v` 者 reject);無效點整批以固定詞彙字串 reject 且不起 `kriging.exe`;`opt` 經 `getOptReader` 讀,`nlags` 為不小於 1 之整數,否則取預設 9;輸入檔以 `fsWriteText`＋`chkFsResult` 寫(失敗為字串 reject),輸出檔以 `fsReadJson` 讀;README 已新增〈Breaking changes〉.測試 `test/unit-input.test.mjs`(40 案;替身 exe `test/tools/fakeKriging.mjs`,不需真 exe).有效輸入交給 `kriging.exe` 之輸入檔與回傳值與修改前逐位相同(替身 300 案、真 exe 4 案).全套 74 案全綠(含 2d、3d 真 exe 案).
 - 已知缺口: `test/2d.test.mjs` 之 `test for 2d2` 在本機(i7-12700)改造前即紅(期望值 94.89492366904084、實得 94.89492259049084;`kriging.exe` 內 OpenBLAS 核心隨 CPU 型式而數值差約 1e-8),待裁示;見 R-BIN-EXE-01〈已知限制〉⑤.
 
 ## 外部執行檔 kriging.exe 之取得(R-BIN-EXE-01)
