@@ -1,12 +1,13 @@
 {
   "name": "w-kriging",
-  "version": "1.0.93",
+  "version": "1.0.94",
+  "description": "以克利金法進行二維與三維空間內插之工具",
   "main": "dist/w-kriging.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.106"
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.36"
+    "w-package-tools": "^1.1.37"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
@@ -21,7 +22,11 @@
     "tool",
     "kriging",
     "windows",
-    "nodejs"
+    "nodejs",
+    "interpolation",
+    "pykrige",
+    "克利金",
+    "空間內插"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"

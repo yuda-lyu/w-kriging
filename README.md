@@ -8,22 +8,27 @@ A tool for kriging.
 [![npm download](https://img.shields.io/npm/dm/w-kriging.svg)](https://npmjs.org/package/w-kriging) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-kriging.svg)](https://www.jsdelivr.com/package/npm/w-kriging)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-kriging/global.html).
+## 定位
+以克利金法進行二維與三維空間內插之工具
+
+## 何時用 / 不適用
+- 適用:由二維或三維觀測點內插指定位置之值
+- 適用:要指定變異圖模式(`variogram_model`:linear、power、gaussian、spherical、exponential、hole-effect)與分組數(`nlags`)
+- 不適用:非 Windows 環境(以外部執行檔 `kriging.exe` 計算)
+- 不適用:普通克利金以外之方法,或需要估計變異數者(只回傳內插值)
+- 不適用:瀏覽器端或不使用外部執行檔之二維內插請用 `w-gis`(`interp2`)
+
+## API 一覽
+<!-- wpt:api:start files=WKriging.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WKriging | psSrc, psTar, [opt], [opt.debug], [opt.funLog], [opt.keyX], [opt.keyY], [opt.keyZ], [opt.keyV], [opt.variogram_model], [opt.nlags] | Kriging內外插值，支援2D與3D |
+
+<!-- wpt:api:end -->
 
 ## Core
 > `w-kriging` is based on the `pykrige` in `python`, and only run in `Windows`.
-
-## Breaking changes
-
-### 輸入檢測(2026-12-06;自此版起,有效輸入之內插結果與先前逐位相同,下列只影響先前即有疑義之輸入)
-
-- **點之 `x`、`y`、`z`、`v` 須為有效數字**:有限之數字,或十進位數字字串(可帶頭尾空白、正負號、小數點、科學記號,如 `' 12 '`、`'-.5'`、`'1e3'`),轉為數值後才交給 `kriging.exe`。先前以「定義上是數字」判定,`Infinity` 被夾成 `1.7976931348623157e+308`、`'Infinity'` 同、`'0x10'` 變成 16、`'0b11'` 變成 3、`'1e-400'`(下溢)變成 0,皆照送;現在這些值(以及 `NaN`、標記字串如 `'-'`、`''`、`null`、缺欄、布林、物件、BigInt、`'1e400'`)皆為無效。
-- **任一點無效即整批 reject**,不略過該點(數據點略過會靜默改變全部內插值;內插點略過會使回傳與輸入無法逐筆對位):reject 為字串,訊息為固定詞彙、不含輸入值,如 `invalid psSrc[3]: must be a point with valid x, y and z`(三維為 `x, y, z and v`)、`invalid psTar[0]: must be a point with valid x and y`(三維為 `x, y and z`;`psTar` 為單一點物件時不帶索引)。檢查先於取得 `kriging.exe` 與寫暫存檔,不會起 `kriging.exe`(先前無效點會送進 `kriging.exe` 而只得 `output[] is not an array`)。
-- **維度由全部數據點判定**:任一數據點有有效之 `v` 即為三維,此時每個數據點皆須有 `x`、`y`、`z`、`v`;全部數據點皆無有效之 `v` 為二維。先前只看第一個點,三維資料之首點缺 `v`(缺欄、`'-'`、`null` 等)時整批靜默當二維(把 `z` 座標當觀測值、`v` 全部丟棄),現在於該點 reject。二維資料之點帶非數字之 `v`(如 `''`、`'abc'`)仍為二維;但二維資料中只有部分點帶有效之數值 `v` 者,現視為三維而於缺 `v` 之點 reject。
-- **`opt.nlags`** 須為不小於 1 之整數(整數字串如 `'5'` 亦可,轉為數值);`0`、負數、小數(先前 `2.7` 取整為 3)、`Infinity`(先前夾成 `1.797e+308`)、`'0x10'`(先前為 16)、非數字等視為未給,改用預設 `9`。
-- **`opt` 之讀取**:`opt` 須為一般物件,只讀其自有屬性;非一般物件(陣列、函數、類別實例、自訂原型之物件、已撤銷之 `Proxy`)整份視為未給,全部採預設(先前會讀其鍵,已撤銷之 `Proxy` 則使 `WKriging` 以 `TypeError` reject);鍵之值非預期(如 `keyX` 不是非空字串、`variogram_model` 為數字)或讀取拋錯時該鍵採預設,不報錯。新增 `opt.debug`(布林,預設 `false`)與 `opt.funLog`:`debug` 為 `true` 時,鍵之值非預期而改用預設會輸出一則固定詞彙之警告(不含值,同一鍵每行程一次),出口為 `funLog`(未給則 `console.warn`)。
-- **暫存輸入檔寫入失敗**時以字串 reject(`failed to write the input file`,帶系統錯誤碼時為 `[錯誤碼] failed to write the input file`,不含路徑),與其餘 reject 同為字串;先前以 `Error` 物件 reject,訊息含暫存檔路徑。
 
 ## 外部執行檔
 
@@ -194,3 +199,34 @@ test3d1()
         console.log('catch', err)
     })
 ```
+
+## 用法
+取自 `g-2d.mjs`。注意:計算失敗時不會 reject,目標點回傳 `0`(例如各觀測值全部相同)。
+```alias
+import WKriging from 'w-kriging'
+
+//僅限Windows; 首次使用會下載kriging.exe(離線環境之準備見〈外部執行檔〉)
+let psSrc = [
+    { x: -0.1, y: -0.1, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    { x: 1, y: 1, z: 10 },
+    { x: 0, y: 1, z: 0 },
+]
+let r = await WKriging(psSrc, [{ x: 0.1, y: 0.95 }], { variogram_model: 'gaussian', nlags: 9 })
+console.log(r)
+// => [ { x: 0.1, y: 0.95, z: 1.8997805977145759 } ]
+```
+
+## Breaking changes
+
+### 輸入檢測(2026-12-06;自此版起,有效輸入之內插結果與先前逐位相同,下列只影響先前即有疑義之輸入)
+
+- **點之 `x`、`y`、`z`、`v` 須為有效數字**:有限之數字,或十進位數字字串(可帶頭尾空白、正負號、小數點、科學記號,如 `' 12 '`、`'-.5'`、`'1e3'`),轉為數值後才交給 `kriging.exe`。先前以「定義上是數字」判定,`Infinity` 被夾成 `1.7976931348623157e+308`、`'Infinity'` 同、`'0x10'` 變成 16、`'0b11'` 變成 3、`'1e-400'`(下溢)變成 0,皆照送;現在這些值(以及 `NaN`、標記字串如 `'-'`、`''`、`null`、缺欄、布林、物件、BigInt、`'1e400'`)皆為無效。
+- **任一點無效即整批 reject**,不略過該點(數據點略過會靜默改變全部內插值;內插點略過會使回傳與輸入無法逐筆對位):reject 為字串,訊息為固定詞彙、不含輸入值,如 `invalid psSrc[3]: must be a point with valid x, y and z`(三維為 `x, y, z and v`)、`invalid psTar[0]: must be a point with valid x and y`(三維為 `x, y and z`;`psTar` 為單一點物件時不帶索引)。檢查先於取得 `kriging.exe` 與寫暫存檔,不會起 `kriging.exe`(先前無效點會送進 `kriging.exe` 而只得 `output[] is not an array`)。
+- **維度由全部數據點判定**:任一數據點有有效之 `v` 即為三維,此時每個數據點皆須有 `x`、`y`、`z`、`v`;全部數據點皆無有效之 `v` 為二維。先前只看第一個點,三維資料之首點缺 `v`(缺欄、`'-'`、`null` 等)時整批靜默當二維(把 `z` 座標當觀測值、`v` 全部丟棄),現在於該點 reject。二維資料之點帶非數字之 `v`(如 `''`、`'abc'`)仍為二維;但二維資料中只有部分點帶有效之數值 `v` 者,現視為三維而於缺 `v` 之點 reject。
+- **`opt.nlags`** 須為不小於 1 之整數(整數字串如 `'5'` 亦可,轉為數值);`0`、負數、小數(先前 `2.7` 取整為 3)、`Infinity`(先前夾成 `1.797e+308`)、`'0x10'`(先前為 16)、非數字等視為未給,改用預設 `9`。
+- **`opt` 之讀取**:`opt` 須為一般物件,只讀其自有屬性;非一般物件(陣列、函數、類別實例、自訂原型之物件、已撤銷之 `Proxy`)整份視為未給,全部採預設(先前會讀其鍵,已撤銷之 `Proxy` 則使 `WKriging` 以 `TypeError` reject);鍵之值非預期(如 `keyX` 不是非空字串、`variogram_model` 為數字)或讀取拋錯時該鍵採預設,不報錯。新增 `opt.debug`(布林,預設 `false`)與 `opt.funLog`:`debug` 為 `true` 時,鍵之值非預期而改用預設會輸出一則固定詞彙之警告(不含值,同一鍵每行程一次),出口為 `funLog`(未給則 `console.warn`)。
+- **暫存輸入檔寫入失敗**時以字串 reject(`failed to write the input file`,帶系統錯誤碼時為 `[錯誤碼] failed to write the input file`,不含路徑),與其餘 reject 同為字串;先前以 `Error` 物件 reject,訊息含暫存檔路徑。
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-kriging/global.html).
