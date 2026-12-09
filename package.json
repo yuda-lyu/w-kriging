@@ -1,10 +1,10 @@
 {
   "name": "w-kriging",
-  "version": "1.0.97",
+  "version": "1.0.98",
   "description": "以克利金法進行二維與三維空間內插之工具",
   "main": "dist/w-kriging.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.110"
+    "wsemi": "^1.9.111"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.40"
