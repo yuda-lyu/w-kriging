@@ -458,17 +458,17 @@ describe('unit-input', function() {
 
     describe('input file write (K7): failure rejects with a fixed string, like every other reject of WKriging', function() {
 
-        it('a temp folder that can not be created rejects with a string (not an Error), without a path, and kriging.exe is not started', async function() {
+        it('a temp folder under a file can not be created: rejects with a string (not an Error) carrying the code of creating the folder (ENOTDIR), without a path, and kriging.exe is not started', async function() {
             let fpFile = path.join(fdRoot, 'afile.txt')
             fs.writeFileSync(fpFile, 'x', 'utf8')
             let bk = { TEMP: process.env.TEMP, TMP: process.env.TMP }
-            process.env.TEMP = path.join(fpFile, 'sub') //檔案之下無法建立資料夾
+            process.env.TEMP = path.join(fpFile, 'sub') //檔案之下無法建立資料夾(上層路徑含檔案), wsemi fsWriteText自1.9.112起回建立資料夾之錯誤碼ENOTDIR(先前吞掉而由其後之寫檔回ENOENT)
             process.env.TMP = path.join(fpFile, 'sub')
             try {
                 fk.reset()
                 let e = await rejectOf(WKriging(P2(), T2))
                 assert.strictEqual(typeof e, 'string', 'reject value must be a string')
-                assert.strictEqual(e, '[ENOENT] failed to write the input file', 'fixed message with the system error code (Windows: the folder under a file can not be created)')
+                assert.strictEqual(e, '[ENOTDIR] failed to write the input file', 'fixed message with the code of creating the temp folder (its parent path is a file: wsemi returns the folder-creation error ENOTDIR)')
                 assert.ok(!e.includes('afile') && !e.includes('sub'), 'no path')
                 assert.strictEqual(fk.runs().length, 0)
             }

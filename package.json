@@ -1,6 +1,6 @@
 {
   "name": "w-kriging",
-  "version": "1.0.99",
+  "version": "1.0.100",
   "description": "以克利金法進行二維與三維空間內插之工具",
   "main": "dist/w-kriging.umd.js",
   "dependencies": {
