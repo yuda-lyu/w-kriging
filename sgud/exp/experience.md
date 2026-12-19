@@ -2,6 +2,11 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.過長時抽出舊者為`experience_<年月日>.md`,並於本檔註明何時抽出.
 
+## 改用 wsemi 之 `rejectText` 與 `genTmpFilePath`(kr1368,2026-12-19)
+
+- **`rejectText` 會把多行訊息併成一行**:自組之 `[code] message` 換成錯誤物件之 `rejectText` 時,下載類錯誤(訊息帶 `hint:`、`note:` 行)之換行改為空白;只以離線缺檔案比對會看不到此差異.對照法:以同一批情境(離線缺檔、鏡像檔不符、404、雜湊或大小不符、網路錯誤、清單壞、鏡像網址帶帳密、快取在檔案之下、目標為資料夾、替身拋出非 wsemi 之值)各跑改前版與改後版之 `WKriging`,逐字比對.
+- **殘檔篩選式改版時要有鑑別力證明**:舊式 `^_.*_fp(In|Out)\.json$` 對新檔名一律不匹配,清除斷言照樣全綠(拿掉 `unlinkSync` 後舊測試 40 案全過、新測試 4 案紅);現行測試以實際交給 exe 之檔名驗篩選式能匹配,檔名格式再改即轉紅.
+
 ## 輸入檢測(R-INPUT-01,2026-12-06)
 
 - **替身 exe 取代真 exe 驗「交給 exe 之輸入」**:真 `kriging.exe` 為 57 MB 之 PyInstaller 單檔,起動慢且看不到它收到什麼;`test/tools/fakeKriging.mjs` 以 Windows 內建 `csc.exe` 編一支替身(記錄收到之 base64 引數與 `fpIn` 原文、以確定性函數產 `fpOut`、遇 `null` 同真 exe 之 `float(None)` 失敗),配合模擬安裝夾(`src/*.mjs` 加改寫 sha256 之 `bin/manifest.json`)與本機鏡像,使 `WKriging` 走完整真實流程(`ensureBins` 校驗、起行程、寫讀 json);一次編譯約 1~2 秒,整檔 40 案約 11 秒.環境變數 `W_KRIGING_TEST_SRC` 指向舊版 `src` 副本即得修前紅(28 紅 12 綠:綠者為有效輸入之不變行為與 K9 之字串 reject).

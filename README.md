@@ -39,7 +39,7 @@ A tool for kriging.
 | kriging.exe | 以 `pykrige` 進行克利金空間內插(僅 Windows；由 `srcPython/` 以 Python 打包而成) | 本套件 GitHub repo 之 `bin/`(釘選提交，網址見 `bin/manifest.json`) |
 
 - 首次使用到 `WKriging` 時自動下載(或預先呼叫 `ensureBins()`)，以 `bin/manifest.json` 所載之 SHA-256 與大小校驗後存於 `<套件根>/bin-cache/<sha256>/`；之後自快取取得(亦校驗，不符即重新取得)。安裝時不下載。執行時之暫存 json 寫於作業系統暫存資料夾，不寫快取資料夾。
-- 取不到執行檔時，`WKriging` 仍以字串 reject，內容為 `[code] message`(如 `[E_HASH_MISMATCH] ...`)；離線缺檔(`E_OFFLINE_MISSING`)之字串只含檔名與固定說明(離線準備請呼叫 `ensureBins()` 並讀 `err.missing[]` 取得放置位置)，不帶路徑與 sha256。`ensureBins()` 則 reject 帶 `code` 與 `missing` 之 `Error`。
+- 取不到執行檔時，`WKriging` 仍以字串 reject，內容為 `ensureBins()` 所拒絕之錯誤物件之 `rejectText`，即一行之 `[code] message`(如 `[E_HASH_MISMATCH] ...`)；離線缺檔(`E_OFFLINE_MISSING`)之字串只含檔名與固定說明(離線準備請呼叫 `ensureBins()` 並讀 `err.missing[]` 取得放置位置)，不帶路徑與 sha256。`ensureBins()` 則 reject 帶 `code` 與 `missing` 之 `Error`。
 - 環境變數：
   - `W_BIN_CACHE=<資料夾>`：快取改放 `<資料夾>/w-kriging/`(套件所在之 `node_modules` 唯讀時使用，多套件可共用同一資料夾)。
   - `W_BIN_MIRROR=<資料夾或 http(s) 網址>`：內網鏡像，先找鏡像再連 GitHub；結構為 `<鏡像>/w-kriging/<sha256>/kriging.exe`。鏡像之檔同樣以清單校驗，不符即不用。
@@ -218,6 +218,13 @@ console.log(r)
 ```
 
 ## Breaking changes
+
+### 錯誤訊息與暫存檔名改用 wsemi 之函數(晚於 1.0.103)
+
+- **取不到 `kriging.exe` 之字串 reject** 改為 `ensureBins()` 所拒絕之錯誤物件之 `rejectText`,格式同前(`[錯誤碼] 訊息`),離線缺檔(`E_OFFLINE_MISSING`)之字串逐字相同。下列與先前不同:
+  - 訊息原為多行者(下載類錯誤如 `E_HTTP`、`E_NETWORK`、`E_HASH_MISMATCH`、`E_SIZE_MISMATCH`、下載時之 `E_FS`,其訊息帶 `hint:`、`note:` 等行)併為一行,換行改為一個空白,文字不變。
+  - 非 `ensureBins()` 所建之拋出值(正常使用不應發生)改為固定詞彙 `operation failed`(前綴為其錯誤碼或 `[E_UNKNOWN]`),不再回顯其訊息或內容(診斷訊息不帶原生內容)。
+- **暫存交換檔之檔名**由 `_<id>_fpIn.json`、`_<id>_fpOut.json` 改為 `w-kriging_fpIn_<pid>.<8 碼>.json`、`w-kriging_fpOut_<pid>.<8 碼>.json`(仍寫於作業系統暫存資料夾、執行後刪除);依舊檔名樣式清理或辨識殘檔者須同改。
 
 ### 輸入檢測(2026-12-06;自此版起,有效輸入之內插結果與先前逐位相同,下列只影響先前即有疑義之輸入)
 

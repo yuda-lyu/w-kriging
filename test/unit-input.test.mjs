@@ -69,6 +69,11 @@ function withBoom(o, key) {
 }
 
 
+//交換檔之檔名: 前綴w-kriging_fpIn_或w-kriging_fpOut_ + pid.8碼英數亂數.json(wsemi genTmpFilePath之格式);
+//殘檔之篩選式, 由'the temporary json files are removed'案以實際交給exe之fpIn、fpOut檔名驗其能匹配(否則清除之斷言空轉)
+let RE_TMP = /^w-kriging_fp(In|Out)_\d+\.[A-Za-z0-9]{8}\.json$/
+
+
 //rejectOf, 呼叫並取得reject值(未reject者回傳哨兵物件)
 let NOT_REJECTED = { notRejected: true }
 async function rejectOf(p) {
@@ -191,9 +196,16 @@ describe('unit-input', function() {
             assert.strictEqual(runs[0].input.src[0].length, 3)
         })
 
-        it('the temporary json files are removed after a run', async function() {
-            await call(P2(), T2)
-            let ls = fs.readdirSync(path.join(fdRoot, 'tmp')).filter((v) => /^_.*_fp(In|Out)\.json$/.test(v))
+        it('the temporary json files are in the temp folder, named w-kriging_fpIn_/fpOut_<pid>.<8 chars>.json, and removed after a run', async function() {
+            let { runs } = await call(P2(), T2)
+            let fps = [runs[0].arg.fpIn, runs[0].arg.fpOut]
+            assert.deepStrictEqual(fps.map((v) => path.dirname(v)), [path.join(fdRoot, 'tmp'), path.join(fdRoot, 'tmp')])
+            //篩選式須匹配實際使用之檔名, 下方之「無殘檔」才有鑑別力
+            let ns = fps.map((v) => path.basename(v))
+            assert.ok(ns.every((v) => RE_TMP.test(v)), `filter must match the names in use: ${ns.join(', ')}`)
+            assert.match(ns[0], /^w-kriging_fpIn_/)
+            assert.match(ns[1], /^w-kriging_fpOut_/)
+            let ls = fs.readdirSync(path.join(fdRoot, 'tmp')).filter((v) => RE_TMP.test(v))
             assert.deepStrictEqual(ls, [])
         })
 
@@ -492,7 +504,7 @@ describe('unit-input', function() {
                 })()
                 assert.strictEqual(runs.length, 1, 'kriging.exe was started once')
                 assert.strictEqual(e, 'output[] is not an array')
-                let ls = fs.readdirSync(path.join(fdRoot, 'tmp')).filter((v) => /^_.*_fp(In|Out)\.json$/.test(v))
+                let ls = fs.readdirSync(path.join(fdRoot, 'tmp')).filter((v) => RE_TMP.test(v))
                 assert.deepStrictEqual(ls, [])
             })
         }

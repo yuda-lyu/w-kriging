@@ -10,7 +10,8 @@
 - 測試: `test/2d.test.mjs`、`test/3d.test.mjs`(以本機鏡像離線供檔,不連外網).
 - 輸入檢測(R-INPUT-01,2026-12-06,工作樹,未發布):點之 `x`、`y`、`z`、`v` 以 `isenum` 判定並以 `Number` 轉值(不再收 `Infinity`、`'0x10'` 等);維度由全部數據點判定(任一點有有效 `v` 即 3d,缺 `v` 者 reject);無效點整批以固定詞彙字串 reject 且不起 `kriging.exe`;`opt` 經 `getOptReader` 讀,`nlags` 為不小於 1 之整數,否則取預設 9;輸入檔以 `fsWriteText`＋`chkFsResult` 寫(失敗為字串 reject),輸出檔以 `fsReadJson` 讀;README 已新增〈Breaking changes〉.測試 `test/unit-input.test.mjs`(40 案;替身 exe `test/tools/fakeKriging.mjs`,不需真 exe).有效輸入交給 `kriging.exe` 之輸入檔與回傳值與修改前逐位相同(替身 300 案、真 exe 4 案).全套 74 案全綠(含 2d、3d 真 exe 案).
 - wsemi 1.9.112 連動(kr1051,2026-12-10): 暫存夾設於檔案之下時之寫入失敗 reject 為 `[ENOTDIR] failed to write the input file`(先前 `[ENOENT]`;wsemi 建立上層資料夾失敗即回其碼),`test/unit-input.test.mjs` K7 案之斷言已同步;`src/` 未改.
-- 已知缺口: `test/2d.test.mjs` 之 `test for 2d2` 在本機(i7-12700)改造前即紅(期望值 94.89492366904084、實得 94.89492259049084;`kriging.exe` 內 OpenBLAS 核心隨 CPU 型式而數值差約 1e-8),待裁示;見 R-BIN-EXE-01〈已知限制〉⑤.
+- 錯誤字串與暫存檔名(晚於 1.0.103,工作樹):取不到 `kriging.exe` 之 reject 為 `ensureBins()` 錯誤物件之 `rejectText`(無者 `[E_UNKNOWN] operation failed`);交換檔路徑由 wsemi `genTmpFilePath` 產生(`w-kriging_fpIn_`/`fpOut_` 前綴).README〈Breaking changes〉已記;規則見 R-BIN-EXE-01 規則 8、9;測試 `test/unit-rejectText.test.mjs`、`test/unit-input.test.mjs`、`test/api-ensureBins.test.mjs`.全套 87 案全綠.
+- 2d、3d 真 exe 案以相對容差 1e-6 比對估計值(`test/tools/assertNear.mjs`;`kriging.exe` 內 OpenBLAS 核心隨 CPU 型式而數值差約 1e-8).
 
 ## 外部執行檔 kriging.exe 之取得(R-BIN-EXE-01)
 
@@ -21,5 +22,5 @@
 - 驗證(bin-kriging,2026-10-28 最終碼): 見主控任務 20261028054319 `agent-out/bin-kriging-修正報告.md`.
 - 離線缺檔訊息(2026-11-18,wsemi 1.9.64 V20 連動,eb1):`E_OFFLINE_MISSING` 之訊息只列檔名與準備方法,sha256、大小、`cachePath`、`mirrorPath`、來源網址改由 `err.missing[]` 讀取;`WKriging` 之字串 reject 於離線缺檔時改為檔名＋固定說明(不改字串型態,其他錯誤碼仍 `[code] message`);`test/api-ensureBins.test.mjs` 之 T6 與字串案改驗結構欄位與固定字串,README〈外部執行檔〉已補 `err.missing[]` 範例.
 - 現況(2026-12-15,wsemi 1.9.114;未發布): `src/ensureBins.mjs` 只把使用端之 `opt` 以 `callerOpt` 交給 wsemi `fsEnsureBins`,由 wsemi 一處檢測(非一般物件或不可讀即以 `E_ARG` 拒收,只取自有屬性、每鍵讀一次,不收 `pkgRoot`、`floatingManifestUrl`),本套件不自行解構.測試 `test/unit-ensureBinsOpt.test.mjs`(4 案).
-- 待辦: 主控發布新版(含 `dist` 重建);舊版淘汰後移除 `src/kriging.exe`(另案);裁示 `test for 2d2` 之期望值.
+- 待辦: 主控發布新版(含 `dist` 重建);舊版淘汰後移除 `src/kriging.exe`(另案).
 - 已知限制: 見 R-BIN-EXE-01〈已知限制〉.

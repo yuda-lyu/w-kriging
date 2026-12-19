@@ -496,6 +496,35 @@ describe(`WKriging when the executable cannot be obtained`, function() {
         assert.strict.deepStrictEqual(netCalls, [])
     })
 
+    it(`WKriging rejects a download failure with the rejectText of ensureBins(): "[code] message" on one line (the multi-line message of the error is joined by spaces)`, async function() {
+        if (!isWindows()) {
+            this.skip()
+        }
+        let envBk = { m: process.env.W_BIN_MIRROR, o: process.env.W_BIN_OFFLINE }
+        let stubBk = globalThis.fetch
+        let calls = 0
+        process.env.W_BIN_MIRROR = ''
+        process.env.W_BIN_OFFLINE = '0'
+        globalThis.fetch = async () => {
+            calls++
+            return new Response('not found', { status: 404 })
+        }
+        try {
+            let err = await WKriging([{ x: 0, y: 0, z: 0 }], { x: 1, y: 1 }).then(() => null).catch((e) => e)
+            let eb = await ensureBins({ names: 'kriging.exe' }).then(() => null).catch((e) => e)
+            assert.strict.equal(eb.code, 'E_HTTP', eb.message)
+            assert.strict.equal(err, eb.rejectText)
+            assert.strict.equal(err.startsWith('[E_HTTP] '), true, err)
+            assert.strict.equal(/[\r\n]/.test(err), false, err)
+            assert.strict.equal(calls, 2) //兩次呼叫各一次請求(404不重試), 皆走替身, 不連外網
+        }
+        finally {
+            globalThis.fetch = stubBk
+            process.env.W_BIN_MIRROR = envBk.m
+            process.env.W_BIN_OFFLINE = envBk.o
+        }
+    })
+
     it(`autoDownloadFiles() rejects with an Error carrying code (kept thin wrapper of ensureBins)`, async function() {
         let err = await autoDownloadFiles().then(() => null).catch((e) => e)
         assert.strict.equal(err instanceof Error, true)
