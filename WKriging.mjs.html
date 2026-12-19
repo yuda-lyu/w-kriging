@@ -45,13 +45,11 @@
     
     <section>
         <article>
-            <pre class="prettyprint source linenums"><code>import path from 'path'
-import os from 'os'
-import fs from 'fs'
+            <pre class="prettyprint source linenums"><code>import fs from 'fs'
 import process from 'process'
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
-import genID from 'wsemi/src/genID.mjs'
+import genTmpFilePath from 'wsemi/src/genTmpFilePath.mjs'
 import str2b64 from 'wsemi/src/str2b64.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
@@ -75,34 +73,12 @@ let fnExe = 'kriging.exe'
 let MSG_WRITE = 'failed to write the input file'
 
 
+//MSG_BINS_FAIL, 取不到kriging.exe而拒絕值未附rejectText(非wsemi所建之拋出值)時之固定詞彙(不回顯其內容)
+let MSG_BINS_FAIL = '[E_UNKNOWN] operation failed'
+
+
 function isWindows() {
     return process.platform === 'win32'
-}
-
-
-//rejectOfBins, 取不到kriging.exe時之字串reject內容: `[錯誤碼] 說明`
-//離線缺檔(E_OFFLINE_MISSING)只寫缺哪個檔(名稱)與固定之準備說明, 不帶路徑、網址與sha256(輸入參數之檢測機制V20);
-//應放之位置(cachePath、mirrorPath)與sha256、大小等在ensureBins()所拒絕之錯誤物件的err.missing[](結構欄位), 字串無此欄位故以固定說明指引呼叫ensureBins()讀取
-function rejectOfBins(err) {
-    let code = get(err, 'code', '')
-    if (code === 'E_OFFLINE_MISSING') {
-        let names = []
-        let missing = get(err, 'missing', [])
-        if (isearr(missing)) {
-            each(missing, (m) => {
-                let n = get(m, 'name', '')
-                if (isestr(n)) {
-                    names.push(n)
-                }
-            })
-        }
-        if (names.length === 0) {
-            names.push(fnExe)
-        }
-        return `[${code}] ${names.join(', ')}: missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it`
-    }
-    let msg = get(err, 'message', cstr(err))
-    return isestr(code) ? `[${code}] ${msg}` : msg
 }
 
 
@@ -150,7 +126,7 @@ function gv(p, keys, n) {
  * @param {String} [opt.keyV='v'] 輸入點物件之v欄位字串，為觀測值，預設'v'
  * @param {String} [opt.variogram_model='exponential'] 輸入變異圖模式字串，可選'linear'、'power'、'gaussian'、'spherical'、'exponential'、'hole-effect'，其定義詳見pykrige，預設'exponential'
  * @param {Integer} [opt.nlags=9] 輸入變異圖統計直條圖數量整數，其定義詳見pykrige，須為不小於1之整數(整數字串如'5'亦可，轉為數值)，0、負數、小數(如2.7)、Infinity、非數字等視為未給，預設9
- * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(一律為字串；psSrc、psTar之點無效時為固定詞彙`invalid psSrc[索引]: must be a point with valid x, y and z`(三維為`x, y, z and v`)與`invalid psTar[索引]: must be a point with valid x and y`(三維為`x, y and z`；psTar為單一點物件時不帶索引)，不含輸入值，先於取得kriging.exe與寫檔，不起kriging.exe；暫存之輸入檔寫入失敗時為固定詞彙`failed to write the input file`(帶系統錯誤碼時為`[錯誤碼] failed to write the input file`)，不帶路徑；取不到kriging.exe時為`[錯誤碼] 說明`，離線缺檔(E_OFFLINE_MISSING)之說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WKriging.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath)
+ * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(一律為字串；psSrc、psTar之點無效時為固定詞彙`invalid psSrc[索引]: must be a point with valid x, y and z`(三維為`x, y, z and v`)與`invalid psTar[索引]: must be a point with valid x and y`(三維為`x, y and z`；psTar為單一點物件時不帶索引)，不含輸入值，先於取得kriging.exe與寫檔，不起kriging.exe；暫存之輸入檔寫入失敗時為固定詞彙`failed to write the input file`(帶系統錯誤碼時為`[錯誤碼] failed to write the input file`)，不帶路徑；取不到kriging.exe時為ensureBins()之錯誤物件之rejectText，即`[錯誤碼] 說明`，離線缺檔(E_OFFLINE_MISSING)之說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WKriging.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath；拒絕值未附rejectText者為固定詞彙`[E_UNKNOWN] operation failed`)
  * @example
  *
  * async function test2d1() {
@@ -349,29 +325,22 @@ async function WKriging(psSrc, psTar, opt = {}) {
     let nlags = rd.int('nlags', 9, { min: 1 }, 'an integer of at least 1')
 
     //prog, 經ensureBins取得kriging.exe(依bin/manifest.json校驗, 首次使用時自鏡像或GitHub取得, 之後自快取取得),
-    //取不到時維持本函數既有之字串reject, 內容為[code] message(離線缺檔時為檔名與固定說明, 不帶路徑與sha256, 見rejectOfBins)
+    //取不到時維持本函數既有之字串reject: ensureBins(wsemi fsEnsureBins)拒絕之錯誤物件附rejectText(「[錯誤碼] 訊息」, 離線缺檔時只列檔名與固定說明,
+    //不帶路徑、網址與sha256, 輸入參數之檢測機制V20; 應放之位置在其err.missing[], 字串無此欄位, 由說明指引呼叫ensureBins()讀取)
     let prog = ''
     try {
         let bins = await ensureBins({ names: fnExe })
         prog = bins[fnExe]
     }
     catch (err) {
-        return Promise.reject(rejectOfBins(err))
+        let rt = get(err, 'rejectText')
+        return Promise.reject(isestr(rt) ? rt : MSG_BINS_FAIL)
     }
     // console.log('prog', prog)
 
-    //fdTmp, 暫存json檔寫作業系統暫存資料夾, 不寫prog所在之快取資料夾(快取內容由清單校驗, 且可能為共用或唯讀)
-    let fdTmp = os.tmpdir()
-    // console.log('fdTmp', fdTmp)
-
-    //id
-    let id = genID()
-
-    //fpIn
-    let fpIn = path.join(fdTmp, `_${id}_fpIn.json`)
-
-    //fpOut
-    let fpOut = path.join(fdTmp, `_${id}_fpOut.json`)
+    //fpIn, fpOut, 暫存json檔寫作業系統暫存資料夾(wsemi genTmpFilePath之預設, 檔名為前綴+pid.8碼亂數.json), 不寫prog所在之快取資料夾(快取內容由清單校驗, 且可能為共用或唯讀)
+    let fpIn = genTmpFilePath('json', { prefix: 'w-kriging_fpIn_' })
+    let fpOut = genTmpFilePath('json', { prefix: 'w-kriging_fpOut_' })
 
     //rIn
     let rIn = {
@@ -493,7 +462,7 @@ export default WKriging
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 18 2026 18:10:08 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 19 2026 13:51:55 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
