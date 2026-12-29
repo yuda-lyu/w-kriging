@@ -23,7 +23,7 @@ A tool for kriging.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WKriging | psSrc, psTar, [opt], [opt.debug], [opt.funLog], [opt.keyX], [opt.keyY], [opt.keyZ], [opt.keyV], [opt.variogram_model], [opt.nlags] | Kriging內外插值，支援2D與3D |
+| WKriging | psSrc, psTar, [opt], [opt.debug], [opt.funLog], [opt.keyX], [opt.keyY], [opt.keyZ], [opt.keyV], [opt.variogram_model], [opt.nlags], [opt.timeout] | Kriging內外插值，支援2D與3D |
 
 <!-- wpt:api:end -->
 
@@ -201,7 +201,7 @@ test3d1()
 ```
 
 ## 用法
-取自 `g-2d.mjs`。注意:計算失敗時不會 reject,目標點回傳 `0`(例如各觀測值全部相同)。
+取自 `g-2d.mjs`。資料無法計算時可能回傳 `0` 或 reject,見〈計算不出來時之結果〉。
 ```alias
 import WKriging from 'w-kriging'
 
@@ -217,13 +217,56 @@ console.log(r)
 // => [ { x: 0.1, y: 0.95, z: 1.8997805977145759 } ]
 ```
 
+### 計算不出來時之結果
+
+| 輸入情形 | 結果 |
+|---|---|
+| 各觀測值全部相同(含全為 0) | **resolve**,各內插點之估計值皆為 `0` |
+| 只有一個數據點,或全部數據點在同一位置 | **resolve**,皆為 `0` |
+| 座標或觀測值之量級極端(實測:座標約 `1e200` 或 `1e-200`、觀測值約 `1e150`) | **resolve**,皆為 `0` |
+| 只有兩個數據點 | 依 `variogram_model` 而異:實測 `exponential` 可算出,`linear` 皆為 `0` |
+| `linear`、`power`、`hole-effect` 而內插點離數據點極遠(實測座標 `1e200`) | **reject** `can not compute with the given points: kriging.exe returned a value that is not a finite number`;整批 reject,不回傳其餘內插點 |
+| 任一點無效、空陣列 | **reject**,固定訊息指出是哪一點,不起 `kriging.exe` |
+| 逾 `opt.timeout` | **reject** `[E_TIMEOUT] kriging.exe did not finish within opt.timeout` |
+
+- 估計值全為 `0` 時,無法由回傳值分辨是[算不出來]或[估計值確為 0];呼叫前請先確認觀測值不全相同、數據點不只一處。
+- 表中之 `0` 以 `exponential` 與 `linear` 實測,其他模式未逐一實測。
+- 三個以上之數據點而共線,或有位置重複之數據點(值相同或不同),實測皆可算出。
+
+### 時限
+
+`opt.timeout` 為執行 `kriging.exe` 之時限(毫秒),未給為不限時。只計 `kriging.exe` 之執行,不含首次下載;`kriging.exe` 為單檔執行檔,少量數據點之一次執行(大半為啟動)實測約 2 秒,電腦忙碌時 5 至 8 秒,請預留。逾時即終止 `kriging.exe` 及其子行程,並刪除本次之暫存檔與其解壓資料夾(刪不掉者略過)。給了而無效(`0`、負數、`Infinity`、`'10s'` 等)者 reject,不改為不限時。
+
+```alias
+let r = await WKriging(psSrc, psTar, { timeout: 60000 })
+```
+
 ## Breaking changes
+
+### 點、欄位鍵名與無法計算之結果(晚於 1.0.110;有效輸入之內插結果與先前相同,下列只影響先前即有疑義之輸入)
+
+| 情形 | 先前 | 現在 | 該怎麼改 |
+|---|---|---|---|
+| 點為字串、函數、類別實例、型別陣列(如 `Float64Array`) | 能取到數值者照算(字串 `'123'` 被當成 x=1、y=2、z=3) | 視為無效點,整批 reject | 改給一般物件或陣列,如 `{ x: p.x, y: p.y, z: p.z }`、`Array.from(p)` |
+| `psSrc` 為 `[]` | `psSrc is not an array` | `invalid psSrc: must be a non-empty array of points` | 依訊息字串判斷者改字串 |
+| `psTar` 為 `[]` | `psTar is not an object or array` | `invalid psTar: must be a point or a non-empty array of points`(仍為 reject,不回傳 `[]`) | 同上;沒有內插點時請不要呼叫 |
+| 只有一個元素而該元素無效(如 `[{}]`、`[null]`),或 `psTar` 為 `{}` | `… is not an array`、`… is not an object or array` | 與多個元素者相同:`invalid psSrc[0]: …`、`invalid psTar[0]: …`、`invalid psTar: …` | 同上 |
+| 讀取某一點時拋錯 | 以該錯誤物件 reject | 視為無效點,以固定字串 reject | 接錯誤物件者改接字串 |
+| `opt.keyX` 等為 `'c.x'`、`'a[0]'` 而資料為巢狀(`{ c: { x: 1 } }`) | 解析為路徑而取得內層之值 | 只取名稱恰為 `'c.x'` 之自有屬性,巢狀者為無效點 | 先攤平資料再傳入;名稱本身含 `.` 或 `[]` 之扁平資料不受影響 |
+| 點物件缺鍵名欄位而有 `0`～`3` 之鍵(`{ 0: 1, 1: 2, 2: 3 }`) | 以索引鍵取值 | 無效點 | 改給陣列,或以 `opt.keyX` 等指定鍵名 |
+| 點為陣列而 `opt.keyX` 等為索引字串(如 `'1'`) | 依該索引換欄 | 陣列一律依位置取值,`keyX` 等只決定回傳之欄位名 | 先調換陣列各欄之順序 |
+| `opt.keyX`、`keyY`、`keyZ`、`keyV` 同名(含與未給者之預設同名) | 照算,而回傳之欄位互相覆寫(少一欄),或報成某點無效 | reject `invalid opt.<鍵名>: must be different from the other field names` | 四者給不同名稱;只用到二維者若改名撞到 `'v'`,另給 `keyV` 一個不同之名稱 |
+| 只給 `keyZ: 'v'`(二維資料之觀測值欄名為 `v`) | 被當成三維而 reject,或以三維計算 | 固定視為二維,觀測值取自 `v`;點陣列有有效之第四個元素者為三維,reject `invalid opt.keyZ: must be different from the other field names` | 三維之點陣列要改回傳欄名時,四鍵皆給不同名稱 |
+| `opt.variogram_model` 為不支援之名稱(如 `'abc'`、`'Gaussian'`) | resolve,各內插點皆為 `0`,不警告 | 視為未給,以預設之 `exponential` 計算;`opt.debug: true` 時警告 | 改給〈適用〉所列六種之一,大小寫須相符 |
+| `kriging.exe` 算出非有限數 | reject `output[] is not an array` | reject `can not compute with the given points: …` | 依訊息字串判斷者改字串 |
+
+- 新增 `opt.timeout`(見〈時限〉),未給時行為不變。
 
 ### 錯誤訊息與暫存檔名改用 wsemi 之函數(晚於 1.0.103)
 
 - **取不到 `kriging.exe` 之字串 reject** 改為 `ensureBins()` 所拒絕之錯誤物件之 `rejectText`,格式同前(`[錯誤碼] 訊息`),離線缺檔(`E_OFFLINE_MISSING`)之字串逐字相同。下列與先前不同:
   - 訊息原為多行者(下載類錯誤如 `E_HTTP`、`E_NETWORK`、`E_HASH_MISMATCH`、`E_SIZE_MISMATCH`、下載時之 `E_FS`,其訊息帶 `hint:`、`note:` 等行)併為一行,換行改為一個空白,文字不變。
-  - 非 `ensureBins()` 所建之拋出值(正常使用不應發生)改為固定詞彙 `operation failed`(前綴為其錯誤碼或 `[E_UNKNOWN]`),不再回顯其訊息或內容(診斷訊息不帶原生內容)。
+  - 非 `ensureBins()` 所建之拋出值(正常使用不應發生)改為固定之 `[E_UNKNOWN] operation failed`,不再回顯其訊息或內容(診斷訊息不帶原生內容)。
 - **暫存交換檔之檔名**由 `_<id>_fpIn.json`、`_<id>_fpOut.json` 改為 `w-kriging_fpIn_<pid>.<8 碼>.json`、`w-kriging_fpOut_<pid>.<8 碼>.json`(仍寫於作業系統暫存資料夾、執行後刪除);依舊檔名樣式清理或辨識殘檔者須同改。
 
 ### 輸入檢測(2026-12-06;自此版起,有效輸入之內插結果與先前逐位相同,下列只影響先前即有疑義之輸入)
@@ -232,7 +275,7 @@ console.log(r)
 - **任一點無效即整批 reject**,不略過該點(數據點略過會靜默改變全部內插值;內插點略過會使回傳與輸入無法逐筆對位):reject 為字串,訊息為固定詞彙、不含輸入值,如 `invalid psSrc[3]: must be a point with valid x, y and z`(三維為 `x, y, z and v`)、`invalid psTar[0]: must be a point with valid x and y`(三維為 `x, y and z`;`psTar` 為單一點物件時不帶索引)。檢查先於取得 `kriging.exe` 與寫暫存檔,不會起 `kriging.exe`(先前無效點會送進 `kriging.exe` 而只得 `output[] is not an array`)。
 - **維度由全部數據點判定**:任一數據點有有效之 `v` 即為三維,此時每個數據點皆須有 `x`、`y`、`z`、`v`;全部數據點皆無有效之 `v` 為二維。先前只看第一個點,三維資料之首點缺 `v`(缺欄、`'-'`、`null` 等)時整批靜默當二維(把 `z` 座標當觀測值、`v` 全部丟棄),現在於該點 reject。二維資料之點帶非數字之 `v`(如 `''`、`'abc'`)仍為二維;但二維資料中只有部分點帶有效之數值 `v` 者,現視為三維而於缺 `v` 之點 reject。
 - **`opt.nlags`** 須為不小於 1 之整數(整數字串如 `'5'` 亦可,轉為數值);`0`、負數、小數(先前 `2.7` 取整為 3)、`Infinity`(先前夾成 `1.797e+308`)、`'0x10'`(先前為 16)、非數字等視為未給,改用預設 `9`。
-- **`opt` 之讀取**:`opt` 須為一般物件,只讀其自有屬性;非一般物件(陣列、函數、類別實例、自訂原型之物件、已撤銷之 `Proxy`)整份視為未給,全部採預設(先前會讀其鍵,已撤銷之 `Proxy` 則使 `WKriging` 以 `TypeError` reject);鍵之值非預期(如 `keyX` 不是非空字串、`variogram_model` 為數字)或讀取拋錯時該鍵採預設,不報錯。新增 `opt.debug`(布林,預設 `false`)與 `opt.funLog`:`debug` 為 `true` 時,鍵之值非預期而改用預設會輸出一則固定詞彙之警告(不含值,同一鍵每行程一次),出口為 `funLog`(未給則 `console.warn`)。
+- **`opt` 之讀取**:`opt` 須為一般物件,只讀其自有屬性;非一般物件(陣列、函數、類別實例、自訂原型之物件、已撤銷之 `Proxy`)整份視為未給,全部採預設(先前會讀其鍵,已撤銷之 `Proxy` 則使 `WKriging` 以 `TypeError` reject);鍵之值非預期(如 `keyX` 不是非空字串、`variogram_model` 為數字)或讀取拋錯時該鍵採預設,不報錯。新增 `opt.debug`(布林,預設 `false`)與 `opt.funLog`:`debug` 為 `true` 時,鍵之值非預期而改用預設會輸出一則固定詞彙之警告(不含值),出口為 `funLog`(未給則 `console.warn`)。每個行程同一鍵只警告一次,且警告總數以 256 則為上限(與同行程其他使用 `wsemi` 之程式共用),達上限後不再警告。
 - **暫存輸入檔寫入失敗**時以字串 reject(`failed to write the input file`,帶系統錯誤碼時為 `[錯誤碼] failed to write the input file`,不含路徑),與其餘 reject 同為字串;先前以 `Error` 物件 reject,訊息含暫存檔路徑。
 
 ## Documentation

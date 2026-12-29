@@ -2,12 +2,13 @@ import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
 import { pathToFileURL } from 'url'
+import { asWin } from './tools/useFake.mjs'
 
 
 //取不到kriging.exe時WKriging之字串reject: 轉交ensureBins()拒絕值之rejectText(wsemi fsEnsureBins附於錯誤物件); 未附者回固定詞彙, 不回顯拒絕值之內容(診斷輸出與遮罩、V20)
 //以替身ensureBins.mjs(test/_tmp內之模擬src, 與WKriging.mjs並列)控制拒絕值, 不需真kriging.exe、不連網; 真wsemi之錯誤走api-ensureBins.test.mjs
+//替身使本檔不需執行檔, 故非Windows亦執行(asWin)
 //環境變數W_KRIGING_TEST_SRC可指向另一份src資料夾(舊版副本), 供修改前之紅燈驗證; 未給即用src
-let isWindows = () => process.platform === 'win32'
 
 
 let MSG_FIXED = '[E_UNKNOWN] operation failed'
@@ -15,11 +16,6 @@ let STUB = 'export default async () => { throw globalThis.wkRejectStub }\n'
 
 
 describe('unit-rejectText', function() {
-
-    //check
-    if (!isWindows()) {
-        return
-    }
 
     let fdRoot = path.resolve('./test/_tmp/unit-rejectText')
     let WKriging = null
@@ -30,7 +26,7 @@ describe('unit-rejectText', function() {
     let rejectWith = async (v) => {
         globalThis.wkRejectStub = v
         try {
-            await WKriging(P, T)
+            await asWin(() => WKriging(P, T))
         }
         catch (err) {
             return err

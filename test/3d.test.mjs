@@ -1,12 +1,8 @@
 import assert from 'assert'
 import WKriging from '../src/WKriging.mjs'
 import { setBinEnv } from './tools/binEnv.mjs'
+import { describeExe } from './tools/useFake.mjs'
 import assertNear from './tools/assertNear.mjs'
-
-
-function isWindows() {
-    return process.platform === 'win32'
-}
 
 
 async function test3d1() {
@@ -49,12 +45,8 @@ async function test3d1() {
 }
 
 
-describe('3d', function() {
-
-    //check
-    if (!isWindows()) {
-        return
-    }
+//需真exe(僅Windows), 非Windows者標示略過
+describeExe('3d', function() {
 
     //env, 以repo內bin/kriging.exe建本機鏡像供檔(離線、不連外網), 並攔截全域fetch
     let env = null

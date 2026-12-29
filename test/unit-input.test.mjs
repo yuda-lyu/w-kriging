@@ -1,17 +1,16 @@
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
-import { pathToFileURL } from 'url'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
-import { buildFakePkg } from './tools/fakeKriging.mjs'
+import { itExe, rejectOf, useFake } from './tools/useFake.mjs'
 
 
 //輸入檢測與暫存檔讀寫之單元測試(不需真kriging.exe): 以替身exe(test/tools/fakeKriging.mjs)走完整之WKriging流程(ensureBins校驗取得、起行程、寫讀json交換檔),
 //由替身記錄「交給exe之輸入」(src、pred、opt), 驗: 座標與觀測值之檢測與轉值(dspec〈輸入參數之檢測機制〉K4)、維度判定、opt之讀取(K3、V4)、nlags、輸入檔寫入失敗與輸出檔讀取之通道與訊息(V19、V20)
+//非Windows: 只驗拒絕(取得執行檔之前)之案照常執行, 需替身exe之案(itExe)標示略過
 //環境變數W_KRIGING_TEST_SRC可指向另一份src資料夾(舊版副本), 供修改前之紅燈驗證; 未給即用src
 //輸入空間表(軸): 欄位(數據點x、y、z、v; 內插點x、y、z)×無效值種類(Infinity、-Infinity、NaN、'Infinity'、十六進位/二進位/八進位字串、'1e400'、'1e-400'下溢、標記字串、空字串、null、缺欄、布林、物件、陣列、包裝物件、BigInt)×點位置(首、中、末)
 //  ×維度(2d、3d、各點不一致)×點之形式(物件、陣列、自訂鍵名)×psTar(陣列、單一物件)×nlags值×opt形態(一般物件、非一般物件、鍵之值非預期、讀取拋錯、debug)×失敗點(取得執行檔、寫輸入檔、exe無輸出、輸出無法解析、輸出非陣列)
-let isWindows = () => process.platform === 'win32'
 
 
 //點之夾具: 各欄位之值逐筆相異(看值即知來自哪一點哪一欄)
@@ -74,82 +73,14 @@ function withBoom(o, key) {
 let RE_TMP = /^w-kriging_fp(In|Out)_\d+\.[A-Za-z0-9]{8}\.json$/
 
 
-//rejectOf, 呼叫並取得reject值(未reject者回傳哨兵物件)
-let NOT_REJECTED = { notRejected: true }
-async function rejectOf(p) {
-    try {
-        await p
-    }
-    catch (err) {
-        return err
-    }
-    return NOT_REJECTED
-}
-
-
 describe('unit-input', function() {
 
-    //check
-    if (!isWindows()) {
-        return
-    }
-
-    let fdRoot = path.resolve('./test/_tmp/unit-input')
-    let fk = null
-    let WKriging = null
-    let envBk = {}
-    let ENV_KEYS = ['W_BIN_MIRROR', 'W_BIN_CACHE', 'W_BIN_OFFLINE', 'TEMP', 'TMP']
-
-    //runsOf, 呼叫WKriging並回傳{ r(resolve值), runs(替身收到之各次輸入) }, 呼叫前先清空紀錄
-    let call = async (psSrc, psTar, opt) => {
-        fk.reset()
-        let r = await WKriging(psSrc, psTar, opt)
-        return { r, runs: fk.runs() }
-    }
-
-    //expectRejectNoRun, 斷言reject為指定字串且替身exe一次都沒被啟動(無效值不得送進exe)
-    let expectRejectNoRun = async (psSrc, psTar, opt, msg, label) => {
-        fk.reset()
-        let e = await rejectOf(WKriging(psSrc, psTar, opt))
-        assert.strictEqual(e, msg, `${label}: reject value`)
-        assert.strictEqual(fk.runs().length, 0, `${label}: kriging.exe must not be started`)
-    }
-
-    before(function() {
-        this.timeout(120000)
-        fs.rmSync(fdRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
-        fs.mkdirSync(path.join(fdRoot, 'tmp'), { recursive: true })
-        fk = buildFakePkg(fdRoot, { srcDir: process.env.W_KRIGING_TEST_SRC || 'src' })
-        for (let k of ENV_KEYS) {
-            envBk[k] = process.env[k]
-        }
-        Object.assign(process.env, fk.env)
-        process.env.TEMP = path.join(fdRoot, 'tmp') //os.tmpdir()之落點改為夾具內, 供檢查交換檔清除與模擬寫入失敗
-        process.env.TMP = path.join(fdRoot, 'tmp')
-        return import(pathToFileURL(fk.fpModule).href).then((m) => {
-            WKriging = m.default
-        })
-    })
-
-    after(function() {
-        for (let k of ENV_KEYS) {
-            if (envBk[k] === undefined) {
-                delete process.env[k]
-            }
-            else {
-                process.env[k] = envBk[k]
-            }
-        }
-        fs.rmSync(fdRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
-        try {
-            fs.rmdirSync(path.resolve('./test/_tmp')) //尚有其他測試之暫存時非空, 略過
-        }
-        catch (err) {}
-    })
+    let fake = useFake('unit-input')
+    let { fdRoot, kg, call, expectRejectNoRun } = fake
 
     describe('valid input: values handed to kriging.exe are the converted numbers (K4)', function() {
 
-        it('2d: numeric strings are converted, rows are [x,y,z] and pred [x,y]', async function() {
+        itExe('2d: numeric strings are converted, rows are [x,y,z] and pred [x,y]', async function() {
             //K4: 檢測之值即使用之值, 數字字串轉為數值後才交給exe
             let ps = [
                 { x: ' 0.1 ', y: '2e-1', z: '-.5' },
@@ -165,7 +96,7 @@ describe('unit-input', function() {
             assert.deepStrictEqual(r, [{ x: 0.5, y: 0.6, z: 1000 + 0.5 + 0.6 }, { x: 0.7, y: 0.8, z: 2000 + 0.7 + 0.8 }])
         })
 
-        it('3d: rows are [x,y,z,v] and pred [x,y,z], numeric strings converted', async function() {
+        itExe('3d: rows are [x,y,z,v] and pred [x,y,z], numeric strings converted', async function() {
             let ps = P3({ x: '0.1', y: ' 0.2', z: '3e-1 ', v: '11' })
             let { r, runs } = await call(ps, T3)
             assert.deepStrictEqual(runs[0].input.src, [[0.1, 0.2, 0.3, 11], [1.1, 0.4, 0.5, 12], [1.2, 1.3, 0.6, 13], [0.7, 1.4, 1.5, 14], [0.8, 0.9, 1.6, 15]])
@@ -173,7 +104,7 @@ describe('unit-input', function() {
             assert.deepStrictEqual(r, [{ x: 0.5, y: 0.6, z: 0.7, v: 1000 + 0.5 + 0.6 + 0.7 }, { x: 0.8, y: 0.9, z: 0.95, v: 2000 + 0.8 + 0.9 + 0.95 }])
         })
 
-        it('array-form points and custom key names give the same input', async function() {
+        itExe('array-form points and custom key names give the same input', async function() {
             let a = await call([[0.1, 0.2, 1.5], [1.1, 0.3, 2.5], [1.2, 1.4, 3.5], [0.3, 1.5, 4.5]], [[0.5, 0.6]])
             assert.deepStrictEqual(a.runs[0].input, { src: [[0.1, 0.2, 1.5], [1.1, 0.3, 2.5], [1.2, 1.4, 3.5], [0.3, 1.5, 4.5]], pred: [[0.5, 0.6]] })
             assert.deepStrictEqual(a.r, [{ x: 0.5, y: 0.6, z: 1000 + 0.5 + 0.6 }])
@@ -189,14 +120,14 @@ describe('unit-input', function() {
             assert.deepStrictEqual(d.r, [{ a: 0.5, b: 0.6, c: 0.7, d: 1000 + 0.5 + 0.6 + 0.7 }])
         })
 
-        it('2d: an extra non-numeric v field or z on the targets is ignored (stays 2d)', async function() {
+        itExe('2d: an extra non-numeric v field or z on the targets is ignored (stays 2d)', async function() {
             let ps = P2().map((p, i) => ({ ...p, v: i === 0 ? 'abc' : '' }))
             let { runs } = await call(ps, [{ x: 0.5, y: 0.6, z: '' }])
             assert.deepStrictEqual(runs[0].input.pred, [[0.5, 0.6]])
             assert.strictEqual(runs[0].input.src[0].length, 3)
         })
 
-        it('the temporary json files are in the temp folder, named w-kriging_fpIn_/fpOut_<pid>.<8 chars>.json, and removed after a run', async function() {
+        itExe('the temporary json files are in the temp folder, named w-kriging_fpIn_/fpOut_<pid>.<8 chars>.json, and removed after a run', async function() {
             let { runs } = await call(P2(), T2)
             let fps = [runs[0].arg.fpIn, runs[0].arg.fpOut]
             assert.deepStrictEqual(fps.map((v) => path.dirname(v)), [path.join(fdRoot, 'tmp'), path.join(fdRoot, 'tmp')])
@@ -272,6 +203,103 @@ describe('unit-input', function() {
             }
         })
 
+        //點須為一般物件或陣列: 帶有可讀出數字之其他種類(字串之字元、函數與類別實例之屬性、型別陣列之元素、繼承之屬性)不得被讀成座標
+        class Pt {
+            constructor() {
+                this.x = 1
+                this.y = 2
+                this.z = 3
+            }
+        }
+        let OTHERS = [
+            ['numeric string', '123'],
+            ['String object', Object('123')],
+            ['function with fields', Object.assign(() => 1, { x: 1, y: 2, z: 3 })],
+            ['class instance', new Pt()],
+            ['typed array', new Float64Array([1, 2, 3])],
+            ['object inheriting its fields', Object.create({ x: 1, y: 2, z: 3 })],
+            ['Map', new Map([['x', 1], ['y', 2], ['z', 3]])],
+        ]
+        for (let [label, p] of OTHERS) {
+            it(`a point given as ${label} is invalid even when numbers can be read from it`, async function() {
+                let ps = P2()
+                ps[0] = p
+                await expectRejectNoRun(ps, T2, {}, 'invalid psSrc[0]: must be a point with valid x, y and z', `psSrc ${label}`)
+                await expectRejectNoRun(P2(), [T2[0], p], {}, 'invalid psTar[1]: must be a point with valid x and y', `psTar ${label}`)
+            })
+        }
+
+        it('an object without a prototype is a valid kind of point (its missing field is what is rejected)', async function() {
+            let p = Object.assign(Object.create(null), { x: 1.1, y: 0.3, z: 2.5 })
+            let q = Object.assign(Object.create(null), { x: 1.1, y: 0.3 })
+            await expectRejectNoRun([p, q], T2, {}, 'invalid psSrc[1]: must be a point with valid x, y and z', 'null prototype')
+        })
+
+        it('an array holding only one invalid element is reported by index, not as a wrong type', async function() {
+            for (let [label, bad] of [['{}', {}], ['null', null], ['undefined', undefined], ['empty string', ''], ['[]', []]]) {
+                await expectRejectNoRun([bad], T2, {}, 'invalid psSrc[0]: must be a point with valid x, y and z', `psSrc [${label}]`)
+                await expectRejectNoRun(P2(), [bad], {}, 'invalid psTar[0]: must be a point with valid x and y', `psTar [${label}]`)
+            }
+        })
+
+        it('a single target object that is empty or not a plain object is an invalid point, without an index', async function() {
+            for (let bad of [{}, new Pt(), Object.create({ x: 1, y: 2 })]) {
+                await expectRejectNoRun(P2(), bad, {}, 'invalid psTar: must be a point with valid x and y', 'single target')
+            }
+        })
+
+        it('empty arrays are rejected with their own fixed message', async function() {
+            await expectRejectNoRun([], T2, {}, 'invalid psSrc: must be a non-empty array of points', 'psSrc []')
+            await expectRejectNoRun(P2(), [], {}, 'invalid psTar: must be a point or a non-empty array of points', 'psTar []')
+        })
+
+        it('values that are not arrays (or objects) are rejected as a wrong type, including a revoked Proxy', async function() {
+            let rv = Proxy.revocable([], {})
+            rv.revoke()
+            for (let bad of [undefined, null, 5, '123', true, {}, () => 1, new Float64Array(3), rv.proxy]) {
+                await expectRejectNoRun(bad, T2, {}, 'psSrc is not an array', 'psSrc wrong type')
+            }
+            for (let bad of [undefined, null, 5, '123', true, () => 1, new Float64Array(3), rv.proxy]) {
+                await expectRejectNoRun(P2(), bad, {}, 'psTar is not an object or array', 'psTar wrong type')
+            }
+        })
+
+        it('an array element whose getter throws is an invalid point: rejects with a string, not with the thrown Error', async function() {
+            let ps = P2()
+            Object.defineProperty(ps, 1, { enumerable: true, configurable: true, get: boom })
+            await expectRejectNoRun(ps, T2, {}, 'invalid psSrc[1]: must be a point with valid x, y and z', 'throwing element of psSrc')
+            let tar = T2.slice()
+            Object.defineProperty(tar, 0, { enumerable: true, configurable: true, get: boom })
+            await expectRejectNoRun(P2(), tar, {}, 'invalid psTar[0]: must be a point with valid x and y', 'throwing element of psTar')
+        })
+
+        itExe('every element and every field is read once, and the value checked is the value used', async function() {
+            let nElem = 0
+            let nField = 0
+            let once = { y: 0.3, z: 2.5 }
+            Object.defineProperty(once, 'x', { enumerable: true, get: () => (++nField === 1 ? 1.1 : Infinity) })
+            let ps = P2()
+            Object.defineProperty(ps, 1, { enumerable: true, configurable: true, get: () => (++nElem === 1 ? once : null) })
+            let { runs } = await call(ps, T2)
+            assert.deepStrictEqual(runs[0].input.src[1], [1.1, 0.3, 2.5])
+            assert.deepStrictEqual([nElem, nField], [1, 1])
+        })
+
+        itExe('nothing but the elements 0 to length - 1 and the needed fields is read', async function() {
+            let read = []
+            let spy = (o, key) => Object.defineProperty(o, key, {
+                enumerable: true,
+                get: () => {
+                    read.push(key)
+                    return 9
+                },
+            })
+            let src = spy([spy({ x: 0.1, y: 0.2, z: 1.5 }, 'undefined'), spy([1.1, 0.3, 2.5], '-1'), [1.2, 1.4, 3.5]], '-1')
+            let { runs } = await call(src, spy([spy([0.5, 0.6], '-1')], '-1'))
+            assert.deepStrictEqual(runs[0].input, { src: [[0.1, 0.2, 1.5], [1.1, 0.3, 2.5], [1.2, 1.4, 3.5]], pred: [[0.5, 0.6]] })
+            assert.deepStrictEqual(read, [])
+        })
+
         it('a point whose field getter throws is invalid, not an exception', async function() {
             let ps = P2()
             ps[2] = withBoom({ x: 1.2, y: 1.4 }, 'z')
@@ -280,7 +308,7 @@ describe('unit-input', function() {
             await expectRejectNoRun(P2(), tar, {}, 'invalid psTar[0]: must be a point with valid x and y', 'throwing getter in psTar')
         })
 
-        it('fields that are not needed are not read: z of 2d targets and v of 3d targets may even throw', async function() {
+        itExe('fields that are not needed are not read: z of 2d targets and v of 3d targets may even throw', async function() {
             let a = await call(P2(), [withBoom({ x: 0.5, y: 0.6 }, 'z'), withBoom({ x: 0.7, y: 0.8 }, 'v')])
             assert.deepStrictEqual(a.runs[0].input.pred, [[0.5, 0.6], [0.7, 0.8]])
             let b = await call(P3(), [withBoom({ x: 0.5, y: 0.6, z: 0.7 }, 'v')])
@@ -292,12 +320,12 @@ describe('unit-input', function() {
         })
 
         it('the reject message never contains the value (V20)', async function() {
-            let e = await rejectOf(WKriging(P2({ x: 0.3, y: 1.5, z: 'secret-9f3a' }), T2))
+            let e = await rejectOf(kg(P2({ x: 0.3, y: 1.5, z: 'secret-9f3a' }), T2))
             assert.strictEqual(typeof e, 'string')
             assert.ok(!e.includes('secret-9f3a'), 'message must not echo the value')
         })
 
-        it('invalid points are rejected before kriging.exe is obtained (V17): even when the executable is unavailable', async function() {
+        itExe('invalid points are rejected before kriging.exe is obtained (V17): even when the executable is unavailable', async function() {
             //離線且快取與鏡像皆空: 取得執行檔會失敗([E_OFFLINE_MISSING]), 但無效點應先被拒
             let fdEmpty = path.join(fdRoot, 'empty')
             fs.mkdirSync(fdEmpty, { recursive: true })
@@ -305,12 +333,12 @@ describe('unit-input', function() {
             process.env.W_BIN_MIRROR = path.join(fdEmpty, 'mirror')
             process.env.W_BIN_CACHE = path.join(fdEmpty, 'cache')
             try {
-                let e1 = await rejectOf(WKriging(P2({ x: 0.3, y: 1.5, z: Infinity }), T2))
+                let e1 = await rejectOf(kg(P2({ x: 0.3, y: 1.5, z: Infinity }), T2))
                 assert.strictEqual(e1, 'invalid psSrc[3]: must be a point with valid x, y and z')
-                let e2 = await rejectOf(WKriging(P2(), [{ x: '0x10', y: 1 }]))
+                let e2 = await rejectOf(kg(P2(), [{ x: '0x10', y: 1 }]))
                 assert.strictEqual(e2, 'invalid psTar[0]: must be a point with valid x and y')
                 //對照: 有效輸入時取得執行檔之失敗照常以[錯誤碼]字串reject
-                let e3 = await rejectOf(WKriging(P2(), T2))
+                let e3 = await rejectOf(kg(P2(), T2))
                 assert.strictEqual(typeof e3, 'string')
                 assert.ok(e3.startsWith('[E_OFFLINE_MISSING]'), 'valid input reaches ensureBins')
             }
@@ -356,13 +384,13 @@ describe('unit-input', function() {
             await expectRejectNoRun(P3(first), T3, {}, MSG3(0), 'first z hex with valid v')
         })
 
-        it('3d targets need x, y and z; 2d data accepts targets without z', async function() {
+        itExe('3d targets need x, y and z; 2d data accepts targets without z', async function() {
             await expectRejectNoRun(P3(), [{ x: 0.5, y: 0.6 }], {}, 'invalid psTar[0]: must be a point with valid x, y and z', '3d target without z')
             let { runs } = await call(P2(), [{ x: 0.5, y: 0.6 }])
             assert.deepStrictEqual(runs[0].input.pred, [[0.5, 0.6]])
         })
 
-        it('all points with a valid v is 3d (rows of 4, pred of 3); no point with a valid v is 2d (rows of 3, pred of 2)', async function() {
+        itExe('all points with a valid v is 3d (rows of 4, pred of 3); no point with a valid v is 2d (rows of 3, pred of 2)', async function() {
             let a = await call(P3(), T3)
             assert.ok(a.runs[0].input.src.every((row) => row.length === 4))
             assert.ok(a.runs[0].input.pred.every((row) => row.length === 3))
@@ -387,7 +415,7 @@ describe('unit-input', function() {
             [0, 9], [-3, 9], [2.7, 9], ['2.7', 9], [0.5, 9], [Infinity, 9], [-Infinity, 9], [NaN, 9], ['0x10', 9], ['Infinity', 9], ['abc', 9], ['', 9],
             [true, 9], [null, 9], [undefined, 9], [[], 9], [{}, 9], [[5], 9], [1e20, 9], [10n, 9],
         ]
-        it('nlags: a valid integer (or integer string) is used as a number, everything else gives the default 9', async function() {
+        itExe('nlags: a valid integer (or integer string) is used as a number, everything else gives the default 9', async function() {
             for (let [given, exp] of NLAGS) {
                 let o = await handed({ nlags: given })
                 assert.strictEqual(o.nlags, exp, `nlags ${typeof given} ${(typeof given === 'number' || typeof given === 'string') ? String(given) : ''}`)
@@ -395,22 +423,23 @@ describe('unit-input', function() {
             }
         })
 
-        it('variogram_model: a non-empty string is used, anything else gives exponential', async function() {
-            assert.strictEqual((await handed({ variogram_model: 'gaussian' })).variogram_model, 'gaussian')
-            assert.strictEqual((await handed({ variogram_model: 'hole-effect' })).variogram_model, 'hole-effect')
-            for (let bad of ['', 5, null, undefined, true, {}, [], ['gaussian']]) {
+        itExe('variogram_model: the six supported names are used, anything else gives exponential', async function() {
+            for (let v of ['linear', 'power', 'gaussian', 'spherical', 'exponential', 'hole-effect']) {
+                assert.strictEqual((await handed({ variogram_model: v })).variogram_model, v)
+            }
+            for (let bad of ['abc', 'Gaussian', ' gaussian', 'custom', '', 5, null, undefined, true, {}, [], ['gaussian']]) {
                 assert.strictEqual((await handed({ variogram_model: bad })).variogram_model, 'exponential')
             }
         })
 
-        it('keyX, keyY, keyZ, keyV: a non-string or empty name gives the default key', async function() {
+        itExe('keyX, keyY, keyZ, keyV: a non-string or empty name gives the default key', async function() {
             for (let bad of ['', 5, null, true, {}, ['a']]) {
                 let { runs } = await call(P3(), T3, { keyX: bad, keyY: bad, keyZ: bad, keyV: bad })
                 assert.strictEqual(runs[0].input.src[0][3], 11)
             }
         })
 
-        it('opt that is not a plain object is treated as not given (K3, V4): its keys are not read', async function() {
+        itExe('opt that is not a plain object is treated as not given (K3, V4): its keys are not read', async function() {
             let proto = { nlags: 7, variogram_model: 'gaussian', keyX: 'q' }
             class A {
                 constructor() {
@@ -432,20 +461,20 @@ describe('unit-input', function() {
             }
         })
 
-        it('a key whose getter throws is treated as not given (no exception)', async function() {
+        itExe('a key whose getter throws is treated as not given (no exception)', async function() {
             let o = withBoom(withBoom(withBoom({}, 'nlags'), 'variogram_model'), 'keyX')
             let { runs } = await call(P2(), T2, o)
             assert.deepStrictEqual(runs[0].arg.opt, { variogram_model: 'exponential', nlags: 9 })
         })
 
-        it('opt.debug: an unexpected key value gives one fixed warning (no value), nothing is warned when debug is not true', async function() {
+        itExe('opt.debug: an unexpected key value gives one fixed warning (no value), nothing is warned when debug is not true', async function() {
             getOptReader.resetWarned()
             let msgs = []
             let o = await handed({ nlags: 'x-secret-77', variogram_model: 5, debug: true, funLog: (m) => msgs.push(m) })
             assert.deepStrictEqual(o, { variogram_model: 'exponential', nlags: 9 })
             assert.deepStrictEqual(msgs.slice().sort(), [
                 '[w-kriging WKriging] invalid opt.nlags: must be an integer of at least 1, using default 9',
-                '[w-kriging WKriging] invalid opt.variogram_model: must be a non-empty string, using default \'exponential\'',
+                '[w-kriging WKriging] invalid opt.variogram_model: must be one of \'exponential\', \'linear\', \'power\', \'gaussian\', \'spherical\', \'hole-effect\', using default \'exponential\'',
             ])
             getOptReader.resetWarned()
             let msgs2 = []
@@ -453,7 +482,7 @@ describe('unit-input', function() {
             assert.deepStrictEqual(msgs2, [])
         })
 
-        it('opt.debug: the four key names give one fixed warning each, naming the default key', async function() {
+        itExe('opt.debug: the four key names give one fixed warning each, naming the default key', async function() {
             getOptReader.resetWarned()
             let msgs = []
             let { runs } = await call(P3(), T3, { keyX: 5, keyY: '', keyZ: {}, keyV: true, debug: true, funLog: (m) => msgs.push(m) })
@@ -470,19 +499,19 @@ describe('unit-input', function() {
 
     describe('input file write (K7): failure rejects with a fixed string, like every other reject of WKriging', function() {
 
-        it('a temp folder under a file can not be created: rejects with a string (not an Error) carrying the code of creating the folder (ENOTDIR), without a path, and kriging.exe is not started', async function() {
+        itExe('a temp folder under a file can not be created: rejects with a string (not an Error) carrying the code of creating the folder (ENOTDIR), without a path, and kriging.exe is not started', async function() {
             let fpFile = path.join(fdRoot, 'afile.txt')
             fs.writeFileSync(fpFile, 'x', 'utf8')
             let bk = { TEMP: process.env.TEMP, TMP: process.env.TMP }
             process.env.TEMP = path.join(fpFile, 'sub') //檔案之下無法建立資料夾(上層路徑含檔案), wsemi fsWriteText自1.9.112起回建立資料夾之錯誤碼ENOTDIR(先前吞掉而由其後之寫檔回ENOENT)
             process.env.TMP = path.join(fpFile, 'sub')
             try {
-                fk.reset()
-                let e = await rejectOf(WKriging(P2(), T2))
+                fake.fk.reset()
+                let e = await rejectOf(kg(P2(), T2))
                 assert.strictEqual(typeof e, 'string', 'reject value must be a string')
                 assert.strictEqual(e, '[ENOTDIR] failed to write the input file', 'fixed message with the code of creating the temp folder (its parent path is a file: wsemi returns the folder-creation error ENOTDIR)')
                 assert.ok(!e.includes('afile') && !e.includes('sub'), 'no path')
-                assert.strictEqual(fk.runs().length, 0)
+                assert.strictEqual(fake.fk.runs().length, 0)
             }
             finally {
                 process.env.TEMP = bk.TEMP
@@ -494,13 +523,13 @@ describe('unit-input', function() {
 
     describe('output file read (K9): anything but a JSON array rejects with a fixed string and the temp files are removed', function() {
 
-        //替身依variogram_model切換: 不寫fpOut、寫出無法解析之文字、寫出JSON物件
+        //替身之模式: 不寫fpOut、寫出無法解析之文字、寫出JSON物件
         for (let mode of ['fake-noout', 'fake-badjson', 'fake-obj']) {
-            it(`${mode}: rejects "output[] is not an array" (string) and leaves no temp file`, async function() {
+            itExe(`${mode}: rejects "output[] is not an array" (string) and leaves no temp file`, async function() {
                 let { runs, e } = await (async () => {
-                    fk.reset()
-                    let e = await rejectOf(WKriging(P2(), T2, { variogram_model: mode }))
-                    return { runs: fk.runs(), e }
+                    fake.fk.reset()
+                    let e = await rejectOf(fake.kgAs(mode, P2(), T2))
+                    return { runs: fake.fk.runs(), e }
                 })()
                 assert.strictEqual(runs.length, 1, 'kriging.exe was started once')
                 assert.strictEqual(e, 'output[] is not an array')
