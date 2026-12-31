@@ -56,19 +56,29 @@ function isWindows() {
 }
 
 
-//gps, 取點陣列之快照: 非陣列或不可讀(已撤銷之Proxy等)回null; 各元素只讀一次, 讀取拋錯者以undefined代之(其後判為無效點, 不外拋)
-function gps(ps) {
-    let rs = []
+//LEN_MAX, 陣列長度之上限
+let LEN_MAX = 2 ** 32 - 1
+
+
+//lenOf, 取點陣列之點數: 非陣列、不可讀(已撤銷之Proxy等)、長度不可用(陣列Proxy所給之length非0至LEN_MAX之整數, 如數字字串)者回null; length只讀一次, 不讀各點
+function lenOf(ps) {
     try {
         if (!Array.isArray(ps)) { //不用isearr: 其對空陣列與只有一個空元素之陣列(如[{}]、[null])回false
             return null
         }
-        rs = new Array(ps.length).fill(undefined)
+        let n = ps.length
+        return Number.isInteger(n) && n >= 0 && n <= LEN_MAX ? n : null
     }
     catch (err) {
         return null
     }
-    for (let i = 0; i < rs.length; i++) {
+}
+
+
+//gps, 取點陣列前n點之快照(n為lenOf所得): 各元素只讀一次, 讀取拋錯者以undefined代之(其後判為無效點, 不外拋)
+function gps(ps, n) {
+    let rs = new Array(n).fill(undefined)
+    for (let i = 0; i < n; i++) {
         try {
             rs[i] = ps[i]
         }
@@ -145,7 +155,7 @@ function clearExtracted(pid, t0) {
  *
  * @param {Array} psSrc 輸入二維座標加觀測數據點陣列，為[{x:x1,y:y1,z:z1},{x:x2,y:y2,z:z2},...]點物件之陣列，或可為[[x1,y1,z1],[x2,y2,z2],...]點陣列之陣列，亦可支援三維座標加觀測數據點陣列，為[{x:x1,y:y1,z:z1,v:v1},{x:x2,y:y2,z:z2,v:v2},...]點物件之陣列，或可為[[x1,y1,z1,v1],[x2,y2,z2,v2],...]點陣列之陣列。點須為一般物件或陣列：點物件以opt.keyX等鍵名直接取其自有屬性(鍵名含'.'、'[]'者亦視為單一鍵名，不解析為路徑)，點陣列依位置取值(不讀鍵名)，字串、數字、函數、類別實例、型別陣列等皆為無效點。點之各欄位(x、y、z、v)須為有效數字：有限之數字或十進位數字字串(可帶頭尾空白、正負號、小數點、科學記號，如' 12 '、'-.5'、'1e3')，轉為數值後才交給kriging.exe；Infinity、-Infinity、NaN、'Infinity'、'0x10'(十六進位、二進位與八進位寫法)、標記字串('-'、'NP'、'')、null、布林、物件、BigInt皆為無效。維度判定：任一數據點有有效之v即為三維，三維時每個數據點皆須有x、y、z、v，缺v者不會被靜默當成二維；全部數據點皆無有效之v為二維，每個數據點須有x、y、z；只給opt.keyZ且為'v'者固定為二維(見opt.keyZ)。任一數據點之必要欄位無效，整批reject；空陣列亦reject
  * @param {Array|Object} psTar 輸入二維座標點陣列或點物件，為[{x:x1,y:y1},{x:x2,y:y2},...]點物件之陣列，或{x:x1,y:y1}點物件，亦可支援三維座標點陣列或點物件，為[{x:x1,y:y1,z:z1},{x:x2,y:y2,z:z2},...]點物件之陣列，或{x:x1,y:y1,z:z1}點物件。欄位須為有效數字(定義同psSrc)，二維需x、y，三維(依psSrc判定)需x、y、z，任一內插點之必要欄位無效，整批reject(回傳須與內插點逐筆對位，不略過)；空陣列亦reject，不回傳空結果
- * @param {Object} [opt={}] 輸入設定物件，須為一般物件，非一般物件(陣列、函數、類別實例等)視為未給而全部採預設，各鍵之值非預期亦視為未給而採預設(不報錯；惟timeout給了而無效、欄位鍵名重複者reject)，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，須為一般物件，非一般物件(陣列、函數、類別實例等)視為未給而全部採預設，各鍵之值非預期亦視為未給而採預設(不報錯；惟timeout給了而無效或讀取拋錯、欄位鍵名重複者reject)，預設{}
  * @param {Boolean} [opt.debug=false] 輸入是否於opt之鍵非預期而改用預設時輸出警告(警告只含鍵名與預設，不含值；每個行程同一鍵只警告一次，且與同行程其他使用wsemi之程式共用總數上限256則，達上限後不再警告)布林值，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，僅opt.debug為true時有用，未給則用console.warn，預設null
  * @param {String} [opt.keyX='x'] 輸入點物件之x欄位字串，為座標，亦為回傳物件之欄位名，預設'x'。keyX、keyY、keyZ、keyV(含未給而取之預設)不可同名，否則回傳之欄位會互相覆寫，故reject固定詞彙`invalid opt.鍵名: must be different from the other field names`(點陣列亦同)；唯一例外見keyZ
@@ -154,7 +164,7 @@ function clearExtracted(pid, t0) {
  * @param {String} [opt.keyV='v'] 輸入點物件之v欄位字串，為三維之觀測值，預設'v'
  * @param {String} [opt.variogram_model='exponential'] 輸入變異圖模式字串，可選'linear'、'power'、'gaussian'、'spherical'、'exponential'、'hole-effect'，其定義詳見pykrige，未列於此者視同未給而用預設(opt.debug為true時提示)，預設'exponential'
  * @param {Integer} [opt.nlags=9] 輸入變異圖統計直條圖數量整數，其定義詳見pykrige，須為不小於1之整數(整數字串如'5'亦可，轉為數值)，0、負數、小數(如2.7)、Infinity、非數字等視為未給，預設9
- * @param {Number} [opt.timeout=null] 輸入執行kriging.exe之時限毫秒數，須為大於0且不大於2147483647之有效數字(數字字串亦可)，只計kriging.exe之執行，不含取得kriging.exe之時間；逾時即終止kriging.exe及其子行程、刪除本次之暫存檔，並reject固定詞彙`[E_TIMEOUT] kriging.exe did not finish within opt.timeout`；給了而無效(0、負數、Infinity、非數字等)者reject`invalid opt.timeout: must be a number of milliseconds greater than 0 and at most 2147483647`，不改用預設；未給(undefined、null)為不限時，預設null
+ * @param {Number} [opt.timeout=null] 輸入執行kriging.exe之時限毫秒數，須為大於0且不大於2147483647之有效數字(數字字串亦可)，只計kriging.exe之執行，不含取得kriging.exe之時間；逾時即終止kriging.exe及其子行程、刪除本次之暫存檔，並reject固定詞彙`[E_TIMEOUT] kriging.exe did not finish within opt.timeout`；給了而無效(0、負數、Infinity、非數字等)或讀取拋錯者reject`invalid opt.timeout: must be a number of milliseconds greater than 0 and at most 2147483647`，不改用預設；未給(undefined、null)為不限時，預設null
  * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(一律為字串；psSrc、psTar之點無效時為固定詞彙`invalid psSrc[索引]: must be a point with valid x, y and z`(三維為`x, y, z and v`)與`invalid psTar[索引]: must be a point with valid x and y`(三維為`x, y and z`；psTar為單一點物件時不帶索引)，不含輸入值，先於取得kriging.exe與寫檔，不起kriging.exe；psSrc非陣列為`psSrc is not an array`，psTar非物件亦非陣列為`psTar is not an object or array`，空陣列為`invalid psSrc: must be a non-empty array of points`與`invalid psTar: must be a point or a non-empty array of points`；kriging.exe之輸出含非有限數(此組資料無法計算，如linear模式配極遠之內插點)時為固定詞彙`can not compute with the given points: kriging.exe returned a value that is not a finite number`；kriging.exe內部計算失敗(如各觀測值全部相同)者不reject，各內插點之估計值為0；暫存之輸入檔寫入失敗時為固定詞彙`failed to write the input file`(帶系統錯誤碼時為`[錯誤碼] failed to write the input file`)，不帶路徑；取不到kriging.exe時為ensureBins()之錯誤物件之rejectText，即`[錯誤碼] 說明`，離線缺檔(E_OFFLINE_MISSING)之說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WKriging.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath；拒絕值未附rejectText者為固定詞彙`[E_UNKNOWN] operation failed`)
  * @example
  *
@@ -267,25 +277,24 @@ async function WKriging(psSrc, psTar, opt = {}) {
         return Promise.reject('operating system is not windows')
     }
 
-    //ptsSrc, 數據點陣列之快照
-    let ptsSrc = gps(psSrc)
-    if (ptsSrc === null) {
+    //檢查之次序: 兩個點參數之種類與是否為空 → opt之欄位鍵名 → 各數據點 → 各內插點 → opt.timeout, 同時有多項錯誤時報最前者; 鍵名有誤者不讀取任何點
+
+    //nSrc, 數據點數
+    let nSrc = lenOf(psSrc)
+    if (nSrc === null) {
         return Promise.reject('psSrc is not an array')
     }
-    if (ptsSrc.length === 0) {
+    if (nSrc === 0) {
         return Promise.reject('invalid psSrc: must be a non-empty array of points')
     }
 
-    //ptsTar, 內插點陣列之快照, 給單一點物件者(isOne)包成陣列; 物件是否為有效之點於下方逐點判定
-    let ptsTar = gps(psTar)
-    let isOne = ptsTar === null
-    if (isOne) {
-        if (!isobj(psTar)) {
-            return Promise.reject('psTar is not an object or array')
-        }
-        ptsTar = [psTar]
+    //nTar, 內插點數; isOne, 給單一點物件: 一般物件之判定同gv(isPlainObj, 不看Symbol.toStringTag), 其他物件(isobj, 如類別實例)於下方判為無效點, 其餘不是物件
+    let nTar = lenOf(psTar)
+    let isOne = nTar === null
+    if (isOne && !isPlainObj(psTar) && !isobj(psTar)) {
+        return Promise.reject('psTar is not an object or array')
     }
-    if (ptsTar.length === 0) {
+    if (nTar === 0) {
         return Promise.reject('invalid psTar: must be a point or a non-empty array of points')
     }
 
@@ -305,6 +314,10 @@ async function WKriging(psSrc, psTar, opt = {}) {
 
     //is2dByKey, 只給keyZ且為keyV之預設'v'(其餘同名者已於上方拒絕): 二維資料而觀測值欄名為v; 陣列點有第四個元素者為三維, 於下方拒絕
     let is2dByKey = keyZ === keyV
+
+    //ptsSrc、ptsTar, 數據點與內插點之快照, 給單一點物件者包成陣列
+    let ptsSrc = gps(psSrc, nSrc)
+    let ptsTar = isOne ? [psTar] : gps(psTar, nTar)
 
     //rsSrc, 逐點取x,y,z,v(無效者為null)
     let rsSrc = ptsSrc.map((p) => gv(p, keys, 4))

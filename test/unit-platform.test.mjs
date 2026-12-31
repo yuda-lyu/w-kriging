@@ -15,7 +15,9 @@ function run(fns, mode = ['--no-parallel']) {
         path.resolve('node_modules/mocha/bin/mocha.js'), ...mode, '--reporter', 'json', '--timeout', '60000',
         ...fns.map((v) => `${fdTest}/${v}`),
     ]
-    let r = spawnSync(process.execPath, args, { windowsHide: true, encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024 })
+    //W_KRIGING_TEST_TAG, 接於夾具夾名之後: 子行程與主行程可能同時跑同一個測試檔, 共用同名之夾者其before、after會刪掉對方正在用的檔
+    let env = { ...process.env, W_KRIGING_TEST_TAG: '-platform' }
+    let r = spawnSync(process.execPath, args, { windowsHide: true, encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024, env })
     let i = r.stdout.indexOf('{\n  "stats"')
     assert.ok(i >= 0, `no report: status[${r.status}] ${r.stderr.slice(0, 500)}`)
     let { stats, failures } = JSON.parse(r.stdout.slice(i))

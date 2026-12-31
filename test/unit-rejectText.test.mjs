@@ -17,7 +17,7 @@ let STUB = 'export default async () => { throw globalThis.wkRejectStub }\n'
 
 describe('unit-rejectText', function() {
 
-    let fdRoot = path.resolve('./test/_tmp/unit-rejectText')
+    let fdRoot = path.resolve(`./test/_tmp/unit-rejectText${process.env.W_KRIGING_TEST_TAG || ''}`) //環境變數由unit-platform之子行程給
     let WKriging = null
     let P = [{ x: 0.1, y: 0.2, z: 1.5 }, { x: 1.1, y: 0.3, z: 2.5 }]
     let T = [{ x: 0.5, y: 0.6 }]

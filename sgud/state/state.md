@@ -22,6 +22,14 @@
 - README 已更新(〈計算不出來時之結果〉〈時限〉〈Breaking changes〉).有效輸入之結果與改前相同.全套 202 案全綠(wsemi 1.9.129).
 - `variogram_model` 只收 `kriging.exe` 所支援之六種名稱,其餘取預設 `exponential` 並於 `debug` 時警告(規則 4;先前全部回 0 而不警告);四欄之點陣列加只給 `keyZ: 'v'` 者拒絕(規則 7;先前以第三欄為觀測值而不報錯).
 
+### 外審之發現(fg1950,2026-12-31;晚於 1.0.111)
+
+- 單一 `psTar` 與陣列內之點用同一判定(`isPlainObj`);陣列之 `length` 只讀一次且須為合法長度;鍵名重複之檢查先於讀取各點;檢查之次序定於 R-INPUT-01 規則 10.
+- README 寫明 `opt.timeout` 讀取拋錯者拒絕,〈Breaking changes〉之非有限輸出分兩種寫.
+- 測試:「先於取得執行檔」一律以離線且快取與鏡像皆空之環境驗(`useFake` 之 `withNoExe`);鍵名含 `.`、`[]` 之案另放依路徑可取到之不同值.
+- 驗證(Windows、Node 26.15.1):`npm test` 207 案全綠、0 pending;逐條改回舊寫法 9 項皆轉紅;機械變異檢查 53 項,被殺 50,存活 3 項補案後轉為被殺;新舊對拍 6,000 組(離線)與 31 組(替身執行檔)不同 0.
+- 已知之測試競態(改前即有):`unit-platform` 之子行程與主行程共用 `test/_tmp/<tag>/`,平行執行而時間重疊時主行程之夾具被刪,該案以 `[E_MANIFEST] …(code ENOENT)` 失敗;修法之建議見 `feedback.md` #7.
+
 ## 外部執行檔 kriging.exe 之取得(R-BIN-EXE-01)
 
 - 現況: 已依制式規格 `外部執行檔之存放下載校驗與離線.md`(dspec)改造為 B 類釘選模式(bin-kriging,2026-10-28;package.json version 1.0.39 之工作樹,未發布):`bin/manifest.json`(commit `da009ee4178d632005829085bc341b7542550890`)、`src/ensureBins.mjs`(轉呼叫 wsemi 1.9.27 `fsEnsureBins`)、`toolg/genBinManifest.mjs`;`WKriging` 直接經 `ensureBins` 取得執行檔,取不到時維持字串 reject(`[code] message`);`src/autoDownloadFiles.mjs` 保留對外介面(回 `{ fpExe }`,標 `@deprecated`)改經 `ensureBins`;`WKriging.ensureBins` 供部署前預先取得;README〈外部執行檔〉已寫.已刪 `src/downloadFiles.mjs`、`scripts/install.mjs` 與 `postinstall`;`src/kriging.exe` 保留於 repo(舊版相容 S2,不入 npm 包).

@@ -26,10 +26,16 @@ describe('unit-keys', function() {
 
     describe('a field name is one name, taken from the own fields of the point', function() {
 
-        itExe('names holding a dot or brackets are read and returned as they are', async function() {
-            for (let names of [['c.x', 'c.y', 'c.z', 'c.v'], ['a[0]', 'a[1]', 'a[2]', 'a[3]'], ['["x"]', '.', '[]', 'a..b']]) {
+        itExe('names holding a dot or brackets are read and returned as they are, also when the same name read as a path leads to another value', async function() {
+            //others, 同一物件另放依路徑可取到之不同值: 'c.x'為c內之x, 'a[0]'為a之第0個元素, '["x"]'為x, '.'與'[]'為名稱為空字串之(內層)欄位
+            for (let [names, others] of [
+                [['c.x', 'c.y', 'c.z', 'c.v'], { c: { x: 71, y: 72, z: 73, v: 74 } }],
+                [['a[0]', 'a[1]', 'a[2]', 'a[3]'], { a: [71, 72, 73, 74] }],
+                [['["x"]', '.', '[]', 'a..b'], { 'x': 71, '': Object.assign([73], { '': 72 }), 'a': { '': { b: 74 }, 'b': 75 } }],
+            ]) {
                 let opt = Object.fromEntries(OPT_KEYS.map((k, i) => [k, names[i]]))
-                let { r, runs } = await call(toObj(ROWS3, names), toObj(TAR3, names), opt)
+                let mix = (rows) => toObj(rows, names).map((p) => ({ ...others, ...p }))
+                let { r, runs } = await call(mix(ROWS3), mix(TAR3), opt)
                 assert.deepEqual(runs[0].input, { src: ROWS3, pred: TAR3 })
                 assert.deepEqual(r, [{ [names[0]]: 0.5, [names[1]]: 0.6, [names[2]]: 0.7, [names[3]]: 1000 + 0.5 + 0.6 + 0.7 }])
             }
@@ -103,6 +109,36 @@ describe('unit-keys', function() {
 
         it('is checked before the points are read, and the given name is not in the message', async function() {
             await expectRejectNoRun([{ x: '-' }], [{}], { keyX: 'secret-name', keyV: 'secret-name' }, msgOf(0), 'all invalid')
+
+            //讀取點(陣列之元素、點之欄位)之次數為0
+            let n = 0
+            let spy = (o, key, v) => Object.defineProperty(o, key, {
+                enumerable: true,
+                configurable: true,
+                get: () => {
+                    n++
+                    return v
+                },
+            })
+            let src = () => spy([{ x: 0.1, y: 0.2, z: 11 }, spy({ y: 0.3, z: 12 }, 'x', 1.1)], '0', { x: 0.1, y: 0.2, z: 11 })
+            for (let [label, tar] of [['array', spy([{}], '0', { x: 0.5, y: 0.6 })], ['single object', spy({ y: 0.6 }, 'x', 0.5)]]) {
+                await expectRejectNoRun(src(), tar, { keyX: 'a', keyY: 'a' }, msgOf(0), `${label}: same names`)
+                assert.equal(n, 0, label)
+            }
+            //對照: 鍵名無誤時確實讀取
+            await expectRejectNoRun(src(), [{}], {}, 'invalid psTar[0]: must be a point with valid x and y', 'different names')
+            assert.equal(n, 2)
+        })
+
+        it('comes after the kind of both arguments and whether they are empty, and before every point', async function() {
+            let opt = { keyX: 'a', keyY: 'a' }
+            await expectRejectNoRun(5, 5, opt, 'psSrc is not an array', 'kind of psSrc')
+            await expectRejectNoRun([], 5, opt, 'invalid psSrc: must be a non-empty array of points', 'empty psSrc')
+            await expectRejectNoRun([5], 5, opt, 'psTar is not an object or array', 'kind of psTar')
+            await expectRejectNoRun([5], [], opt, 'invalid psTar: must be a point or a non-empty array of points', 'empty psTar')
+            await expectRejectNoRun([5], [5], opt, msgOf(0), 'names')
+            await expectRejectNoRun([5], [5], { timeout: 0 }, 'invalid psSrc[0]: must be a point with valid x, y and z', 'points of psSrc')
+            await expectRejectNoRun(ROWS2, [5], { timeout: 0 }, 'invalid psTar[0]: must be a point with valid x and y', 'points of psTar')
         })
 
         itExe('a target that also has a field v does not turn { keyZ: "v" } into 3d', async function() {

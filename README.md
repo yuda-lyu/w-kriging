@@ -43,7 +43,7 @@ A tool for kriging.
 - 環境變數：
   - `W_BIN_CACHE=<資料夾>`：快取改放 `<資料夾>/w-kriging/`(套件所在之 `node_modules` 唯讀時使用，多套件可共用同一資料夾)。
   - `W_BIN_MIRROR=<資料夾或 http(s) 網址>`：內網鏡像，先找鏡像再連 GitHub；結構為 `<鏡像>/w-kriging/<sha256>/kriging.exe`。鏡像之檔同樣以清單校驗，不符即不用。
-  - `W_BIN_OFFLINE=1`：不連網，只用快取與鏡像；缺檔時 reject 帶 `code === 'E_OFFLINE_MISSING'` 之錯誤，其訊息只列缺哪個檔(檔名)與準備方法，不帶路徑與 sha256；缺檔之 sha256、大小、應放之位置(`cachePath` 為快取內之完整路徑，有設鏡像時另有 `mirrorPath`)與來源網址在錯誤物件之 `err.missing[]`(見下)。
+  - `W_BIN_OFFLINE=1`：不連 GitHub，只用快取與鏡像（鏡像為網址時仍會連到該鏡像）；缺檔時 reject 帶 `code === 'E_OFFLINE_MISSING'` 之錯誤，其訊息只列缺哪個檔(檔名)與準備方法，不帶路徑與 sha256；缺檔之 sha256、大小、應放之位置(`cachePath` 為快取內之完整路徑，有設鏡像時另有 `mirrorPath`)與來源網址在錯誤物件之 `err.missing[]`(見下)。
 - 離線部署：
   1. 在可連網之電腦設 `W_BIN_CACHE=<空資料夾>`，執行一次 `ensureBins()`(或使用到 `WKriging` 一次)。
   2. 把該資料夾整個帶到內網電腦，設 `W_BIN_MIRROR=<該資料夾>`(全離線時另設 `W_BIN_OFFLINE=1`)。
@@ -235,13 +235,22 @@ console.log(r)
 
 ### 時限
 
-`opt.timeout` 為執行 `kriging.exe` 之時限(毫秒),未給為不限時。只計 `kriging.exe` 之執行,不含首次下載;`kriging.exe` 為單檔執行檔,少量數據點之一次執行(大半為啟動)實測約 2 秒,電腦忙碌時 5 至 8 秒,請預留。逾時即終止 `kriging.exe` 及其子行程,並刪除本次之暫存檔與其解壓資料夾(刪不掉者略過)。給了而無效(`0`、負數、`Infinity`、`'10s'` 等)者 reject,不改為不限時。
+`opt.timeout` 為執行 `kriging.exe` 之時限(毫秒),未給為不限時。只計 `kriging.exe` 之執行,不含首次下載;`kriging.exe` 為單檔執行檔,少量數據點之一次執行(大半為啟動)實測約 2 秒,電腦忙碌時 5 至 8 秒,請預留。逾時即終止 `kriging.exe` 及其子行程,並刪除本次之暫存檔與其解壓資料夾(刪不掉者略過)。給了而無效(`0`、負數、`Infinity`、`'10s'` 等)或讀取拋錯者 reject,不改為不限時。
 
 ```alias
 let r = await WKriging(psSrc, psTar, { timeout: 60000 })
 ```
 
 ## Breaking changes
+
+### 單一內插點之判定與點陣列之長度(晚於 1.0.111;有效輸入之內插結果與先前相同)
+
+| 情形 | 先前 | 現在 | 該怎麼改 |
+|---|---|---|---|
+| `psTar` 為單一點物件而帶 `Symbol.toStringTag`(如 `{ x: 1, y: 2, [Symbol.toStringTag]: 'Point' }`) | reject `psTar is not an object or array` | 為有效之點,與放在陣列內者相同 | 無須修改 |
+| `psSrc`、`psTar` 為 `Proxy` 包住之陣列,其 `length` 不是 0 至 4294967295 之整數(如 `'3'`) | 依轉換後之長度取點,可能只取到部分之點而不報錯 | reject `psSrc is not an array`、`psTar is not an object or array` | 使 `length` 回傳數字,或以 `Array.from` 複製後再傳入 |
+
+- 欄位鍵名重複(`invalid opt.<鍵名>: …`)之檢查先於讀取各點:被拒絕時不讀取陣列之任何元素。
 
 ### 點、欄位鍵名與無法計算之結果(晚於 1.0.110;有效輸入之內插結果與先前相同,下列只影響先前即有疑義之輸入)
 
@@ -258,7 +267,8 @@ let r = await WKriging(psSrc, psTar, { timeout: 60000 })
 | `opt.keyX`、`keyY`、`keyZ`、`keyV` 同名(含與未給者之預設同名) | 照算,而回傳之欄位互相覆寫(少一欄),或報成某點無效 | reject `invalid opt.<鍵名>: must be different from the other field names` | 四者給不同名稱;只用到二維者若改名撞到 `'v'`,另給 `keyV` 一個不同之名稱 |
 | 只給 `keyZ: 'v'`(二維資料之觀測值欄名為 `v`) | 被當成三維而 reject,或以三維計算 | 固定視為二維,觀測值取自 `v`;點陣列有有效之第四個元素者為三維,reject `invalid opt.keyZ: must be different from the other field names` | 三維之點陣列要改回傳欄名時,四鍵皆給不同名稱 |
 | `opt.variogram_model` 為不支援之名稱(如 `'abc'`、`'Gaussian'`) | resolve,各內插點皆為 `0`,不警告 | 視為未給,以預設之 `exponential` 計算;`opt.debug: true` 時警告 | 改給〈適用〉所列六種之一,大小寫須相符 |
-| `kriging.exe` 算出非有限數 | reject `output[] is not an array` | reject `can not compute with the given points: …` | 依訊息字串判斷者改字串 |
+| `kriging.exe` 輸出 `NaN`、`Infinity` 或 `-Infinity` | reject `output[] is not an array` | reject `can not compute with the given points: …` | 依訊息字串判斷者改字串 |
+| `kriging.exe` 輸出 `null`,或輸出之筆數少於內插點 | resolve,該內插點之估計值(`keyZ` 或 `keyV` 之欄位)為 `null` | 同上,整批 reject | 依估計值是否為 `null` 判斷者,改為接 reject 之錯誤 |
 
 - 新增 `opt.timeout`(見〈時限〉),未給時行為不變。
 
@@ -275,7 +285,7 @@ let r = await WKriging(psSrc, psTar, { timeout: 60000 })
 - **任一點無效即整批 reject**,不略過該點(數據點略過會靜默改變全部內插值;內插點略過會使回傳與輸入無法逐筆對位):reject 為字串,訊息為固定詞彙、不含輸入值,如 `invalid psSrc[3]: must be a point with valid x, y and z`(三維為 `x, y, z and v`)、`invalid psTar[0]: must be a point with valid x and y`(三維為 `x, y and z`;`psTar` 為單一點物件時不帶索引)。檢查先於取得 `kriging.exe` 與寫暫存檔,不會起 `kriging.exe`(先前無效點會送進 `kriging.exe` 而只得 `output[] is not an array`)。
 - **維度由全部數據點判定**:任一數據點有有效之 `v` 即為三維,此時每個數據點皆須有 `x`、`y`、`z`、`v`;全部數據點皆無有效之 `v` 為二維。先前只看第一個點,三維資料之首點缺 `v`(缺欄、`'-'`、`null` 等)時整批靜默當二維(把 `z` 座標當觀測值、`v` 全部丟棄),現在於該點 reject。二維資料之點帶非數字之 `v`(如 `''`、`'abc'`)仍為二維;但二維資料中只有部分點帶有效之數值 `v` 者,現視為三維而於缺 `v` 之點 reject。
 - **`opt.nlags`** 須為不小於 1 之整數(整數字串如 `'5'` 亦可,轉為數值);`0`、負數、小數(先前 `2.7` 取整為 3)、`Infinity`(先前夾成 `1.797e+308`)、`'0x10'`(先前為 16)、非數字等視為未給,改用預設 `9`。
-- **`opt` 之讀取**:`opt` 須為一般物件,只讀其自有屬性;非一般物件(陣列、函數、類別實例、自訂原型之物件、已撤銷之 `Proxy`)整份視為未給,全部採預設(先前會讀其鍵,已撤銷之 `Proxy` 則使 `WKriging` 以 `TypeError` reject);鍵之值非預期(如 `keyX` 不是非空字串、`variogram_model` 為數字)或讀取拋錯時該鍵採預設,不報錯。新增 `opt.debug`(布林,預設 `false`)與 `opt.funLog`:`debug` 為 `true` 時,鍵之值非預期而改用預設會輸出一則固定詞彙之警告(不含值),出口為 `funLog`(未給則 `console.warn`)。每個行程同一鍵只警告一次,且警告總數以 256 則為上限(與同行程其他使用 `wsemi` 之程式共用),達上限後不再警告。
+- **`opt` 之讀取**:`opt` 須為一般物件,只讀其自有屬性;非一般物件(陣列、函數、類別實例、自訂原型之物件、已撤銷之 `Proxy`)整份視為未給,全部採預設(先前會讀其鍵,已撤銷之 `Proxy` 則使 `WKriging` 以 `TypeError` reject);鍵之值非預期(如 `keyX` 不是非空字串、`variogram_model` 為數字)或讀取拋錯時該鍵採預設,不報錯;`opt.timeout` 例外,給了而無效或讀取拋錯者 reject(見〈時限〉)。新增 `opt.debug`(布林,預設 `false`)與 `opt.funLog`:`debug` 為 `true` 時,鍵之值非預期而改用預設會輸出一則固定詞彙之警告(不含值),出口為 `funLog`(未給則 `console.warn`)。每個行程同一鍵只警告一次,且警告總數以 256 則為上限(與同行程其他使用 `wsemi` 之程式共用),達上限後不再警告。
 - **暫存輸入檔寫入失敗**時以字串 reject(`failed to write the input file`,帶系統錯誤碼時為 `[錯誤碼] failed to write the input file`,不含路徑),與其餘 reject 同為字串;先前以 `Error` 物件 reject,訊息含暫存檔路徑。
 
 ## Documentation

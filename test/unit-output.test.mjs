@@ -29,7 +29,7 @@ let isAlive = (pid) => {
 describe('unit-output', function() {
 
     let fake = useFake('unit-output')
-    let { fdTmp, kg, kgAs, call, expectRejectNoRun } = fake
+    let { fdTmp, kg, kgAs, call, withNoExe } = fake
 
     describe('a value that is not a finite number in the output', function() {
 
@@ -53,15 +53,17 @@ describe('unit-output', function() {
     describe('opt.timeout', function() {
 
         it('an unusable value is rejected before kriging.exe is obtained, not replaced by no limit', async function() {
-            for (let bad of [0, -1, NaN, Infinity, 2147483648, '10s', '', '0x10', true, {}, [], [5], 10n]) {
-                await expectRejectNoRun(PS, PT, { timeout: bad }, MSG_BAD_TIMEOUT, `timeout ${typeof bad}`)
-            }
-            let o = {
-                get timeout() {
-                    throw new Error('boom')
-                },
-            }
-            await expectRejectNoRun(PS, PT, o, MSG_BAD_TIMEOUT, 'throwing getter')
+            await withNoExe(async () => {
+                for (let bad of [0, -1, NaN, Infinity, 2147483648, '10s', '', '0x10', true, {}, [], [5], 10n]) {
+                    assert.equal(await rejectOf(kg(PS, PT, { timeout: bad })), MSG_BAD_TIMEOUT, `timeout ${typeof bad}`)
+                }
+                let o = {
+                    get timeout() {
+                        throw new Error('boom')
+                    },
+                }
+                assert.equal(await rejectOf(kg(PS, PT, o)), MSG_BAD_TIMEOUT, 'throwing getter')
+            })
         })
 
         itExe('undefined, null and an opt that is not a plain object mean not given; numbers and numeric strings in range are accepted', async function() {

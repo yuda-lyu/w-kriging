@@ -76,7 +76,7 @@ let RE_TMP = /^w-kriging_fp(In|Out)_\d+\.[A-Za-z0-9]{8}\.json$/
 describe('unit-input', function() {
 
     let fake = useFake('unit-input')
-    let { fdRoot, kg, call, expectRejectNoRun } = fake
+    let { fdRoot, kg, call, withNoExe, expectRejectNoRun } = fake
 
     describe('valid input: values handed to kriging.exe are the converted numbers (K4)', function() {
 
@@ -264,6 +264,57 @@ describe('unit-input', function() {
             }
         })
 
+        it('an array whose length is not an integer from 0 to 4294967295 (a Proxy) can not be read: rejected as a wrong type, not shortened', async function() {
+            let withLen = (arr, len) => new Proxy(arr, { get: (o, k) => (k === 'length' ? len() : o[k]) })
+            for (let bad of ['3', '0', '', NaN, -1, 1.5, Infinity, 2 ** 32, 2 ** 53, undefined, null, true, 3n, [3]]) {
+                let label = `length ${typeof bad} ${String(bad)}`
+                await expectRejectNoRun(withLen(P2(), () => bad), T2, {}, 'psSrc is not an array', `psSrc ${label}`)
+                await expectRejectNoRun(P2(), withLen(T2.slice(), () => bad), {}, 'psTar is not an object or array', `psTar ${label}`)
+            }
+            await expectRejectNoRun(withLen(P2(), boom), T2, {}, 'psSrc is not an array', 'psSrc throwing length')
+            await expectRejectNoRun(P2(), withLen(T2.slice(), boom), {}, 'psTar is not an object or array', 'psTar throwing length')
+            await expectRejectNoRun(withLen(P2(), () => 0), T2, {}, 'invalid psSrc: must be a non-empty array of points', 'psSrc length 0')
+            //長度恰為上限者為合法之長度: psSrc之種類通過而報psTar有誤(不讀取任何點)
+            await expectRejectNoRun(withLen(P2(), () => 2 ** 32 - 1), 'x', {}, 'psTar is not an object or array', 'psSrc length 4294967295')
+        })
+
+        itExe('the length of an array is read once, and that many points are used', async function() {
+            let n = 0
+            let count = (arr) => new Proxy(arr, {
+                get: (o, k) => {
+                    n += k === 'length' ? 1 : 0
+                    return k === 'length' && n > 2 ? 1 : o[k]
+                },
+            })
+            let { r, runs } = await call(count(P2()), count(T2.slice()))
+            assert.strictEqual(n, 2) //數據點、內插點各一次
+            assert.strictEqual(runs[0].input.src.length, 4)
+            assert.strictEqual(r.length, 2)
+        })
+
+        itExe('a single target object is judged like an element of an array: a plain object with a Symbol.toStringTag is a valid point, and the tag is not read', async function() {
+            let n = 0
+            let tagged = (p) => Object.defineProperty(p, Symbol.toStringTag, {
+                enumerable: true,
+                get: () => {
+                    n++
+                    return 'Point'
+                },
+            })
+            let a = await call(P2(), tagged({ x: 0.5, y: 0.6 }))
+            let b = await call(P2(), [tagged({ x: 0.5, y: 0.6 })])
+            assert.deepStrictEqual(a.r, { x: 0.5, y: 0.6, z: 1000 + 0.5 + 0.6 })
+            assert.deepStrictEqual(b.r, [a.r])
+            assert.strictEqual(n, 0)
+        })
+
+        it('a tagged plain object with an invalid field is an invalid point; other objects keep their messages', async function() {
+            await expectRejectNoRun(P2(), { x: 0.5, [Symbol.toStringTag]: 'Point' }, {}, 'invalid psTar: must be a point with valid x and y', 'tagged')
+            for (let bad of [new Date(), new Map([['x', 1]]), /x/, new Error('x')]) {
+                await expectRejectNoRun(P2(), bad, {}, 'psTar is not an object or array', 'built-in object')
+            }
+        })
+
         it('an array element whose getter throws is an invalid point: rejects with a string, not with the thrown Error', async function() {
             let ps = P2()
             Object.defineProperty(ps, 1, { enumerable: true, configurable: true, get: boom })
@@ -325,27 +376,14 @@ describe('unit-input', function() {
             assert.ok(!e.includes('secret-9f3a'), 'message must not echo the value')
         })
 
-        itExe('invalid points are rejected before kriging.exe is obtained (V17): even when the executable is unavailable', async function() {
-            //離線且快取與鏡像皆空: 取得執行檔會失敗([E_OFFLINE_MISSING]), 但無效點應先被拒
-            let fdEmpty = path.join(fdRoot, 'empty')
-            fs.mkdirSync(fdEmpty, { recursive: true })
-            let bk = { m: process.env.W_BIN_MIRROR, c: process.env.W_BIN_CACHE }
-            process.env.W_BIN_MIRROR = path.join(fdEmpty, 'mirror')
-            process.env.W_BIN_CACHE = path.join(fdEmpty, 'cache')
-            try {
+        it('invalid points are rejected before kriging.exe is obtained (V17): even when the executable is unavailable', async function() {
+            //離線且快取與鏡像皆空: 取得執行檔會失敗(對照見withNoExe), 但無效點應先被拒
+            await withNoExe(async () => {
                 let e1 = await rejectOf(kg(P2({ x: 0.3, y: 1.5, z: Infinity }), T2))
                 assert.strictEqual(e1, 'invalid psSrc[3]: must be a point with valid x, y and z')
                 let e2 = await rejectOf(kg(P2(), [{ x: '0x10', y: 1 }]))
                 assert.strictEqual(e2, 'invalid psTar[0]: must be a point with valid x and y')
-                //對照: 有效輸入時取得執行檔之失敗照常以[錯誤碼]字串reject
-                let e3 = await rejectOf(kg(P2(), T2))
-                assert.strictEqual(typeof e3, 'string')
-                assert.ok(e3.startsWith('[E_OFFLINE_MISSING]'), 'valid input reaches ensureBins')
-            }
-            finally {
-                process.env.W_BIN_MIRROR = bk.m
-                process.env.W_BIN_CACHE = bk.c
-            }
+            })
         })
 
     })

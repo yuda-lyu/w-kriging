@@ -51,9 +51,9 @@ async function rejectOf(p) {
 
 //useFake, 於describe內呼叫: 註冊before、after以建立與清除夾具test/_tmp/<tag>/(替身exe、模擬安裝夾、鏡像與快取; 非Windows者為ensureBins之替身), 並把系統暫存資料夾改為夾具內之tmp/
 //  環境變數W_KRIGING_TEST_SRC可指向另一份src資料夾(舊版副本), 供修改前之紅燈驗證; 未給即用src
-//  回傳{ fdRoot, fdTmp, fk(夾具, before之後才有值), kg(psSrc, psTar, opt)呼叫WKriging, kgAs(mode, psSrc, psTar, opt)使替身以該模式執行(環境變數於該次結束才移除, 不可與他次並行), call(…)回傳{ r, runs }, expectRejectNoRun(…)斷言以指定字串拒絕且未起執行檔 }
+//  回傳{ fdRoot, fdTmp, fk(夾具, before之後才有值), kg(psSrc, psTar, opt)呼叫WKriging, kgAs(mode, psSrc, psTar, opt)使替身以該模式執行(環境變數於該次結束才移除, 不可與他次並行), call(…)回傳{ r, runs }, withNoExe(fun)使其間取不到執行檔, expectRejectNoRun(…)斷言以指定字串拒絕且未起執行檔 }
 function useFake(tag) {
-    let fdRoot = path.resolve(`./test/_tmp/${tag}`)
+    let fdRoot = path.resolve(`./test/_tmp/${tag}${process.env.W_KRIGING_TEST_TAG || ''}`) //環境變數由unit-platform之子行程給
     let fdTmp = path.join(fdRoot, 'tmp')
     let ENV_KEYS = ['W_BIN_MIRROR', 'W_BIN_CACHE', 'W_BIN_OFFLINE', 'TEMP', 'TMP', 'TMPDIR']
     let envBk = {}
@@ -106,6 +106,32 @@ function useFake(tag) {
         u.fk.reset()
         let r = await u.kg(psSrc, psTar, opt)
         return { r, runs: u.fk.runs() }
+    }
+
+    //withNoExe, 執行fun, 其間離線而快取與鏡像皆空: 凡走到取得執行檔者必以[E_OFFLINE_MISSING]拒絕(非Windows者為替身之[E_STUB]), 供驗「先於取得執行檔」;
+    //  只看替身未被執行(expectRejectNoRun)不足以驗此事: 檢測移至取得之後、執行之前者照樣未執行
+    u.withNoExe = async (fun) => {
+        let fdNone = path.join(fdRoot, 'none')
+        fs.mkdirSync(fdNone, { recursive: true })
+        let bk = { W_BIN_MIRROR: process.env.W_BIN_MIRROR, W_BIN_CACHE: process.env.W_BIN_CACHE }
+        process.env.W_BIN_MIRROR = path.join(fdNone, 'mirror')
+        process.env.W_BIN_CACHE = path.join(fdNone, 'cache')
+        try {
+            //對照: 有效輸入於此環境確實走到取得執行檔而失敗
+            let e = await rejectOf(u.kg([{ x: 0.1, y: 0.2, z: 1.5 }, { x: 1.1, y: 0.3, z: 2.5 }], [{ x: 0.5, y: 0.6 }]))
+            assert.match(String(e), /^\[E_(OFFLINE_MISSING|STUB)\]/, 'valid input must reach ensureBins')
+            return await fun()
+        }
+        finally {
+            for (let k of Object.keys(bk)) {
+                if (bk[k] === undefined) {
+                    delete process.env[k]
+                }
+                else {
+                    process.env[k] = bk[k]
+                }
+            }
+        }
     }
 
     u.expectRejectNoRun = async (psSrc, psTar, opt, msg, label) => {
