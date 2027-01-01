@@ -46,11 +46,10 @@
     <section>
         <article>
             <pre class="prettyprint source linenums"><code>import fs from 'fs'
-import os from 'os'
-import path from 'path'
 import process from 'process'
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
+import arrLength from 'wsemi/src/arrLength.mjs'
 import genTmpFilePath from 'wsemi/src/genTmpFilePath.mjs'
 import str2b64 from 'wsemi/src/str2b64.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
@@ -58,15 +57,14 @@ import isarr from 'wsemi/src/isarr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
-import cstr from 'wsemi/src/cstr.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fsWriteText from 'wsemi/src/fsWriteText.mjs'
 import fsReadText from 'wsemi/src/fsReadText.mjs'
 import fsReadJson from 'wsemi/src/fsReadJson.mjs'
-import fsDeleteFolderSafe from 'wsemi/src/fsDeleteFolderSafe.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import execProcess from 'wsemi/src/execProcess.mjs'
 import ensureBins from './ensureBins.mjs'
+import fmtState from './fmtState.mjs'
 
 
 //fnExe, kriging執行檔名稱
@@ -103,22 +101,11 @@ function isWindows() {
 }
 
 
-//LEN_MAX, 陣列長度之上限
-let LEN_MAX = 2 ** 32 - 1
-
-
-//lenOf, 取點陣列之點數: 非陣列、不可讀(已撤銷之Proxy等)、長度不可用(陣列Proxy所給之length非0至LEN_MAX之整數, 如數字字串)者回null; length只讀一次, 不讀各點
+//lenOf, 取點陣列之點數: 非陣列、不可讀(已撤銷之Proxy等)、長度不可用(陣列Proxy所給之length非0至4294967295之整數, 或小於實際點數)者回null; length只讀一次, 不讀各點
+//先取長度再判定是否為陣列: 已撤銷之Proxy於arrLength即得null, 不致使Array.isArray拋錯; 型別陣列有長度而不是點陣列, 故仍須判定(不用isearr: 其對空陣列與只有一個空元素之陣列(如[{}]、[null])回false)
 function lenOf(ps) {
-    try {
-        if (!Array.isArray(ps)) { //不用isearr: 其對空陣列與只有一個空元素之陣列(如[{}]、[null])回false
-            return null
-        }
-        let n = ps.length
-        return Number.isInteger(n) &amp;&amp; n >= 0 &amp;&amp; n &lt;= LEN_MAX ? n : null
-    }
-    catch (err) {
-        return null
-    }
+    let n = arrLength(ps)
+    return n !== null &amp;&amp; Array.isArray(ps) ? n : null
 }
 
 
@@ -180,23 +167,6 @@ function gkc(given, keys) {
 }
 
 
-//clearExtracted, 清除被強制終止之kriging.exe所留之解壓資料夾: 其為PyInstaller單檔, 執行時解壓至作業系統暫存資料夾之_MEI&lt;pid>&lt;1碼數字>, 正常結束時自行刪除, 被終止時會留下(約50至150MB);
-//只刪本次行程之pid且於本次起動之後才建立者(t0為起動前之時刻), 其他行程所用者不動; 刪不掉者略過(同其他暫存檔)
-function clearExtracted(pid, t0) {
-    try {
-        let fd = process.env.TMP || os.tmpdir() //Windows之GetTempPath依序取TMP、TEMP, os.tmpdir()則先取TEMP
-        let re = new RegExp(`^_MEI${pid}\\d$`)
-        for (let fn of fs.readdirSync(fd)) {
-            let fp = path.join(fd, fn)
-            if (re.test(fn) &amp;&amp; fs.statSync(fp).birthtimeMs >= t0) {
-                fsDeleteFolderSafe(fp, { retries: 8 })
-            }
-        }
-    }
-    catch (err) {}
-}
-
-
 /**
  * Kriging內外插值，支援2D與3D
  *
@@ -212,7 +182,7 @@ function clearExtracted(pid, t0) {
  * @param {String} [opt.variogram_model='exponential'] 輸入變異圖模式字串，可選'linear'、'power'、'gaussian'、'spherical'、'exponential'、'hole-effect'，其定義詳見pykrige，未列於此者視同未給而用預設(opt.debug為true時提示)，預設'exponential'
  * @param {Integer} [opt.nlags=9] 輸入變異圖統計直條圖數量整數，其定義詳見pykrige，須為不小於1之整數(整數字串如'5'亦可，轉為數值)，0、負數、小數(如2.7)、Infinity、非數字等視為未給，預設9
  * @param {Number} [opt.timeout=null] 輸入執行kriging.exe之時限毫秒數，須為大於0且不大於2147483647之有效數字(數字字串亦可)，只計kriging.exe之執行，不含取得kriging.exe之時間；逾時即終止kriging.exe及其子行程、刪除本次之暫存檔，並reject固定詞彙`[E_TIMEOUT] kriging.exe did not finish within opt.timeout`；給了而無效(0、負數、Infinity、非數字等)或讀取拋錯者reject`invalid opt.timeout: must be a number of milliseconds greater than 0 and at most 2147483647`，不改用預設；未給(undefined、null)為不限時，預設null
- * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(一律為字串；psSrc、psTar之點無效時為固定詞彙`invalid psSrc[索引]: must be a point with valid x, y and z`(三維為`x, y, z and v`)與`invalid psTar[索引]: must be a point with valid x and y`(三維為`x, y and z`；psTar為單一點物件時不帶索引)，不含輸入值，先於取得kriging.exe與寫檔，不起kriging.exe；psSrc非陣列為`psSrc is not an array`，psTar非物件亦非陣列為`psTar is not an object or array`，空陣列為`invalid psSrc: must be a non-empty array of points`與`invalid psTar: must be a point or a non-empty array of points`；kriging.exe之輸出含非有限數(此組資料無法計算，如linear模式配極遠之內插點)時為固定詞彙`can not compute with the given points: kriging.exe returned a value that is not a finite number`；kriging.exe內部計算失敗(如各觀測值全部相同)者不reject，各內插點之估計值為0；暫存之輸入檔寫入失敗時為固定詞彙`failed to write the input file`(帶系統錯誤碼時為`[錯誤碼] failed to write the input file`)，不帶路徑；取不到kriging.exe時為ensureBins()之錯誤物件之rejectText，即`[錯誤碼] 說明`，離線缺檔(E_OFFLINE_MISSING)之說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WKriging.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath；拒絕值未附rejectText者為固定詞彙`[E_UNKNOWN] operation failed`)
+ * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息(一律為字串；psSrc、psTar之點無效時為固定詞彙`invalid psSrc[索引]: must be a point with valid x, y and z`(三維為`x, y, z and v`)與`invalid psTar[索引]: must be a point with valid x and y`(三維為`x, y and z`；psTar為單一點物件時不帶索引)，不含輸入值，先於取得kriging.exe與寫檔，不起kriging.exe；psSrc非陣列為`psSrc is not an array`，psTar非物件亦非陣列為`psTar is not an object or array`，空陣列為`invalid psSrc: must be a non-empty array of points`與`invalid psTar: must be a point or a non-empty array of points`；kriging.exe之輸出含非有限數(此組資料無法計算，如linear模式配極遠之內插點)時為固定詞彙`can not compute with the given points: kriging.exe returned a value that is not a finite number`；kriging.exe內部計算失敗(如各觀測值全部相同)者不reject，各內插點之估計值為0；暫存之輸入檔寫入失敗時為固定詞彙`failed to write the input file`(帶系統錯誤碼時為`[錯誤碼] failed to write the input file`)，不帶路徑；kriging.exe以非0離開碼結束者為`code[離開碼]: 其輸出`，無法啟動者為`spawn[錯誤碼]: 說明`，無法建立其專用之暫存資料夾而未啟動者為`tmpFolder[錯誤碼]: 說明`，輸出不是陣列者為`output[其值] is not an array`，四者內來自kriging.exe之文字經整理：遮憑證(儲存路徑不遮)、控制字元換成?或空白而成單行、超過200個字元者截斷並接`...`；取不到kriging.exe時為ensureBins()之錯誤物件之rejectText，即`[錯誤碼] 說明`，離線缺檔(E_OFFLINE_MISSING)之說明只含檔名與固定之準備說明，不帶路徑與sha256，應放之位置請呼叫WKriging.ensureBins()讀其錯誤之err.missing[]之cachePath與mirrorPath；拒絕值未附rejectText者為固定詞彙`[E_UNKNOWN] operation failed`)
  * @example
  *
  * async function test2d1() {
@@ -480,29 +450,22 @@ async function WKriging(psSrc, psTar, opt = {}) {
     let cInput = JSON.stringify(inp)
     let b64Input = str2b64(cInput)
 
-    //execProcess, 逾時(opt.timeout)由execProcess終止整棵行程樹後才reject; 是否逾時與行程之pid取自onTrace, 不解析訊息文字
+    //execProcess, 逾時(opt.timeout)由execProcess終止整棵行程樹後才reject; 是否逾時取自onTrace, 不解析訊息文字
+    //  useTmpFolder: kriging.exe為PyInstaller單檔, 執行時解壓約50至150MB至暫存資料夾, 被終止時不會自刪; 由execProcess給其專用之暫存資料夾, 結束後連同內容刪除才回覆(逾時而終止後約3秒仍未結束者先回覆, 待其結束才刪除)
+    //  失敗之原因只經reject交使用端, 不另以console輸出: 其內容為外部程序之輸出(外來值), 輸出至console會繞過對外錯誤值之處置(診斷輸出與遮罩D2、D3)
+    //  reject之訊息為code[N]:、spawn[碼]:、tmpFolder[碼]:等前綴加執行檔之輸出或固定說明, 經fmtState整理(前綴於最前而不受截斷影響)
     let isTimeout = false
-    let pid = null
-    let t0 = Date.now()
     await execProcess(prog, b64Input, {
         timeout,
+        useTmpFolder: true,
         onTrace: (ev) => {
-            if (ev.type === 'spawn') {
-                pid = ev.pid
-            }
             if (ev.type === 'timeout') {
                 isTimeout = true
             }
         },
     })
         .catch((err) => {
-            if (isTimeout) {
-                errTemp = MSG_TIMEOUT
-                clearExtracted(pid, t0)
-                return
-            }
-            console.log('execProcess catch', err)
-            errTemp = err.toString()
+            errTemp = isTimeout ? MSG_TIMEOUT : fmtState(err)
         })
 
     //read output, 讀不到或無法解析時output維持null, 由下方check以字串reject;
@@ -540,9 +503,9 @@ async function WKriging(psSrc, psTar, opt = {}) {
         return Promise.reject(MSG_NOT_FINITE)
     }
 
-    //check
+    //check, 輸出之原值為外來值, 經整理(遮憑證、控制字元、長度上限)後才帶入訊息
     if (!isarr(output)) {
-        return Promise.reject(`output[${cstr(output)}] is not an array`)
+        return Promise.reject(`output[${fmtState(output)}] is not an array`)
     }
 
     //check, 各內插點須皆有有限之估計值(null或筆數不足者同屬無法計算, 不以null當結果回傳)
@@ -603,7 +566,7 @@ export default WKriging
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 09:33:38 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Jan 02 2027 01:16:08 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
