@@ -29,7 +29,7 @@ describe('unit-platform', function() {
     this.timeout(180000)
 
     it('tests that need the real executable are registered and shown as pending on other systems', function() {
-        for (let [fn, n] of [['2d.test.mjs', 2], ['3d.test.mjs', 1], ['api-exe.test.mjs', 3]]) {
+        for (let [fn, n] of [['2d.test.mjs', 2], ['3d.test.mjs', 1], ['api-exe.test.mjs', 4]]) {
             assert.deepEqual(run([fn]), { tests: n, passes: 0, pending: n, failures: [] }, fn)
         }
     })

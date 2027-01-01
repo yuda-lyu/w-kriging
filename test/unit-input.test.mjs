@@ -273,9 +273,21 @@ describe('unit-input', function() {
             }
             await expectRejectNoRun(withLen(P2(), boom), T2, {}, 'psSrc is not an array', 'psSrc throwing length')
             await expectRejectNoRun(P2(), withLen(T2.slice(), boom), {}, 'psTar is not an object or array', 'psTar throwing length')
-            await expectRejectNoRun(withLen(P2(), () => 0), T2, {}, 'invalid psSrc: must be a non-empty array of points', 'psSrc length 0')
             //長度恰為上限者為合法之長度: psSrc之種類通過而報psTar有誤(不讀取任何點)
             await expectRejectNoRun(withLen(P2(), () => 2 ** 32 - 1), 'x', {}, 'psTar is not an object or array', 'psSrc length 4294967295')
+        })
+
+        it('an array that reports fewer points than it has (a Proxy) can not be read: rejected, no point is silently left out', async function() {
+            let withLen = (arr, n) => new Proxy(arr, { get: (o, k) => (k === 'length' ? n : o[k]) })
+            for (let n of [0, 1, 3]) { //實有4個數據點
+                await expectRejectNoRun(withLen(P2(), n), T2, {}, 'psSrc is not an array', `psSrc reports ${n} of 4`)
+            }
+            for (let n of [0, 1]) { //實有2個內插點
+                await expectRejectNoRun(P2(), withLen(T2.slice(), n), {}, 'psTar is not an object or array', `psTar reports ${n} of 2`)
+            }
+            //對照: 多報者缺之元素為無效點; 不帶陷阱之Proxy照收(見下一案)
+            await expectRejectNoRun(withLen(P2(), 5), T2, {}, 'invalid psSrc[4]: must be a point with valid x, y and z', 'psSrc reports 5 of 4')
+            await expectRejectNoRun(P2(), withLen(T2.slice(), 3), {}, 'invalid psTar[2]: must be a point with valid x and y', 'psTar reports 3 of 2')
         })
 
         itExe('the length of an array is read once, and that many points are used', async function() {

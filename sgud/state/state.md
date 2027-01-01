@@ -17,7 +17,7 @@
 
 - 點只收一般物件與陣列,其餘(字串、數字、函數、類別實例、型別陣列)為無效點;空陣列、單一無效點、非陣列各有所屬之固定訊息;鍵名直接取自有屬性,不解析路徑;各值只讀一次,讀取拋錯視為無效點(R-INPUT-01 規則 1、3).
 - 四個欄位鍵名重複者拒絕;只給 `keyZ: 'v'` 視為二維(規則 7;`test/unit-keys.test.mjs`).
-- `kriging.exe` 輸出含非有限數者拒絕(規則 8);新增 `opt.timeout`,逾時即終止並清除暫存檔與解壓資料夾(規則 9;`test/unit-output.test.mjs`、`test/api-exe.test.mjs`).
+- `kriging.exe` 輸出含非有限數者拒絕(規則 8);新增 `opt.timeout`,逾時即終止並清除暫存檔(解壓資料夾見下節;規則 9;`test/unit-output.test.mjs`、`test/api-exe.test.mjs`).
 - 非 Windows 上需執行檔之案列為 pending,只驗輸入檢查之案照常執行(R-TEST-PLATFORM-01;`test/unit-platform.test.mjs`).
 - README 已更新(〈計算不出來時之結果〉〈時限〉〈Breaking changes〉).有效輸入之結果與改前相同.全套 202 案全綠(wsemi 1.9.129).
 - `variogram_model` 只收 `kriging.exe` 所支援之六種名稱,其餘取預設 `exponential` 並於 `debug` 時警告(規則 4;先前全部回 0 而不警告);四欄之點陣列加只給 `keyZ: 'v'` 者拒絕(規則 7;先前以第三欄為觀測值而不報錯).
@@ -29,6 +29,14 @@
 - 測試:「先於取得執行檔」一律以離線且快取與鏡像皆空之環境驗(`useFake` 之 `withNoExe`);鍵名含 `.`、`[]` 之案另放依路徑可取到之不同值.
 - 驗證(Windows、Node 26.15.1):`npm test` 207 案全綠、0 pending;逐條改回舊寫法 9 項皆轉紅;機械變異檢查 53 項,被殺 50,存活 3 項補案後轉為被殺;新舊對拍 6,000 組(離線)與 31 組(替身執行檔)不同 0.
 - 已知之測試競態(改前即有):`unit-platform` 之子行程與主行程共用 `test/_tmp/<tag>/`,平行執行而時間重疊時主行程之夾具被刪,該案以 `[E_MANIFEST] …(code ENOENT)` 失敗;修法之建議見 `feedback.md` #7.
+
+### 執行檔之訊息、解壓資料夾與點陣列之長度(kp2068,2027-01-01;晚於 1.0.112)
+
+- 執行檔之輸出不印至主控台;放進拒絕訊息者經 `src/fmtState.mjs` 整理為單行、遮憑證、至多 200 個字元(規則 6;`test/unit-output.test.mjs`、`test/unit-fmtState.test.mjs`).
+- `kriging.exe` 解壓於其專用之暫存資料夾(`execProcess` 之 `useTmpFolder: true`),正常結束、失敗、逾時、被終止後皆不留(逾時而約 3 秒內未能結束者,先拒絕、待其結束才刪除);自寫之 `clearExtracted` 已移除(規則 9;`test/api-exe.test.mjs`).
+- 點陣列之長度以 wsemi `arrLength` 取得,回報之點數少於實際者拒絕(規則 1;`test/unit-input.test.mjs`).
+- 已知缺口:執行檔內部失敗而以離開碼 0 結束者,訊息只有 `output[] is not an array`,看不出原因(`feedback.md` #8);逾時而拒絕之後執行檔才寫出輸出檔者,`w-kriging_fpOut_*.json` 留在系統暫存資料夾(規則帳本 R-INPUT-01 已知限制⑨,`feedback.md` #10).
+- 驗證(Windows、Node 26.15.1、wsemi 1.9.136,2027-01-02 以 1.9.137 重跑同此數):`npm test` 217 passing、0 failing;新案對改前之 `src/` 9 案紅(含真執行檔 1 案);機械變異檢查 30 項,被殺 29,等價 1(`maskDiagText` 之空清單引數);真執行檔逾時、正常、被外部終止後系統暫存資料夾無殘留.
 
 ## 外部執行檔 kriging.exe 之取得(R-BIN-EXE-01)
 

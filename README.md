@@ -235,13 +235,38 @@ console.log(r)
 
 ### 時限
 
-`opt.timeout` 為執行 `kriging.exe` 之時限(毫秒),未給為不限時。只計 `kriging.exe` 之執行,不含首次下載;`kriging.exe` 為單檔執行檔,少量數據點之一次執行(大半為啟動)實測約 2 秒,電腦忙碌時 5 至 8 秒,請預留。逾時即終止 `kriging.exe` 及其子行程,並刪除本次之暫存檔與其解壓資料夾(刪不掉者略過)。給了而無效(`0`、負數、`Infinity`、`'10s'` 等)或讀取拋錯者 reject,不改為不限時。
+`opt.timeout` 為執行 `kriging.exe` 之時限(毫秒),未給為不限時。只計 `kriging.exe` 之執行,不含首次下載;`kriging.exe` 為單檔執行檔,少量數據點之一次執行(大半為啟動)實測約 2 秒,電腦忙碌時 5 至 8 秒,請預留。逾時即終止 `kriging.exe` 及其子行程,並刪除本次之暫存檔。`kriging.exe` 每次執行會解壓約 50 至 150 MB,放在作業系統暫存資料夾內本次專用之資料夾(`wsemi-exec-*`),正常結束與逾時皆於回覆前刪除;逾時後 `kriging.exe` 約 3 秒內未能結束者(如電腦忙碌時)先 reject,待其結束才刪除。其內之檔被占用而約 2 秒內刪不掉,或呼叫端行程先於 `kriging.exe` 結束者,該資料夾會留下;reject 之後才被結束之 `kriging.exe` 若已寫出輸出檔,該檔(`w-kriging_fpOut_*.json`)亦會留在作業系統暫存資料夾,可自行刪除。給了而無效(`0`、負數、`Infinity`、`'10s'` 等)或讀取拋錯者 reject,不改為不限時。
 
 ```alias
 let r = await WKriging(psSrc, psTar, { timeout: 60000 })
 ```
 
+### 執行檔失敗時之訊息
+
+`kriging.exe` 未能執行或未能算出結果時，`WKriging` 以下列字串 reject，不另輸出至主控台，需要記錄者請自行於 `catch` 內處理：
+
+| 訊息 | 情形 |
+|---|---|
+| `code[離開碼]: 執行檔之輸出` | `kriging.exe` 以非 0 離開碼結束(如檔案毀損、執行中被其他程式終止；後者之輸出可能為空) |
+| `spawn[錯誤碼]: operation failed (code 錯誤碼)` | 無法啟動(如 `ENOENT` 為檔案不存在，`UNKNOWN` 常為不是有效之執行檔) |
+| `tmpFolder[錯誤碼]: can not create a temporary folder for the child process` | 無法於作業系統暫存資料夾建立本次專用之資料夾，`kriging.exe` 未啟動 |
+| `output[其值] is not an array` | `kriging.exe` 已結束而沒有可用之輸出(其值可能為空) |
+
+- 訊息內來自 `kriging.exe` 之文字為單行：換行等空白壓成一個空白、其餘控制字元換成 `?`，憑證(網址內之帳密、`password=` 等)遮蔽，超過 200 個字元者截斷並接 `...`；檔案路徑不遮蔽。
+
 ## Breaking changes
+
+### 執行檔失敗時之訊息與點陣列之長度(晚於 1.0.112;有效輸入之內插結果與先前相同)
+
+| 情形 | 先前 | 現在 | 該怎麼改 |
+|---|---|---|---|
+| `kriging.exe` 執行失敗 | 於主控台輸出 `execProcess catch …`，並 reject | 只 reject，不輸出至主控台 | 靠主控台輸出得知失敗者，改於 `catch` 內自行記錄 |
+| 上列之 reject 字串 | 前綴後為換行(`code[1]:\n…`)，內容為執行檔輸出之原文，可能為多行、不限長度 | 單行(`code[1]: …`)，遮蔽憑證，超過 200 個字元者截斷(見〈執行檔失敗時之訊息〉) | 以整串比對或依換行拆解者，改看前綴 `code[`、`spawn[` |
+| `output[…] is not an array` 內之值 | 原文 | 同上之整理 | 同上 |
+| 輸入檔已寫入而建不出本次專用之暫存資料夾(少見) | 不建該資料夾，`kriging.exe` 照常啟動 | `kriging.exe` 不啟動，reject `tmpFolder[錯誤碼]: …`；輸入檔寫不進去者仍為 `failed to write the input file` | 依訊息判斷者加此前綴 |
+| `psSrc`、`psTar` 為 `Proxy` 包住之陣列，其 `length` 少於實際之點數 | 只取前幾點計算而不報錯 | reject `psSrc is not an array`、`psTar is not an object or array` | 使 `length` 回傳實際點數，或以 `Array.from` 複製後再傳入 |
+
+- `kriging.exe` 之解壓資料夾(`_MEI*`)由作業系統暫存資料夾改放其內之 `wsemi-exec-*`；依舊位置清理或監看者須同改。
 
 ### 單一內插點之判定與點陣列之長度(晚於 1.0.111;有效輸入之內插結果與先前相同)
 

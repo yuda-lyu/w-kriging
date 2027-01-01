@@ -37,7 +37,10 @@ describe('unit-rejectText', function() {
     before(function() {
         fs.rmSync(fdRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
         fs.mkdirSync(path.join(fdRoot, 'src'), { recursive: true })
-        fs.copyFileSync(path.join(process.env.W_KRIGING_TEST_SRC || 'src', 'WKriging.mjs'), path.join(fdRoot, 'src', 'WKriging.mjs'))
+        let fdSrc = process.env.W_KRIGING_TEST_SRC || 'src'
+        for (let fn of fs.readdirSync(fdSrc).filter((v) => v.endsWith('.mjs') && v !== 'ensureBins.mjs')) {
+            fs.copyFileSync(path.join(fdSrc, fn), path.join(fdRoot, 'src', fn))
+        }
         fs.writeFileSync(path.join(fdRoot, 'src', 'ensureBins.mjs'), STUB, 'utf8')
         return import(pathToFileURL(path.join(fdRoot, 'src', 'WKriging.mjs')).href).then((m) => {
             WKriging = m.default

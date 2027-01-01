@@ -10,8 +10,9 @@ import { spawnSync } from 'child_process'
 //  介面同srcPython/kriging.py: 單一引數為base64之JSON({ fpIn, fpOut, opt }), fpIn為{ src, pred }之JSON; 輸出fpOut為與pred等長之JSON陣列, 第i筆值為(i+1)*1000加上pred[i]各座標之和(確定性, 可驗對位),
 //  stdout印'success'; src與pred內任一值為null時同真exe之float(None)失敗: 不寫fpOut, stdout印'error: ...', 離開碼0
 //  依環境變數FAKE_KRIGING_MODE之值切換行為(由useFake.mjs之kgAs設定; 不用WKriging之選項切換, 選項之無效值於入口即被改為預設而到不了exe): 'fake-noout'(不寫fpOut)、'fake-badjson'(寫出無法解析之文字)、'fake-obj'(寫出非陣列之JSON物件)、'fake-exit'(不寫fpOut, 離開碼3)、
+//    'fake-exit-dirty'(同fake-exit, 而所印者含控制字元、多行、憑證、路徑且超過200字元)、'fake-str'(寫出一個字串, 含換行、憑證且超過200字元)、'fake-tmp'(於所得之暫存資料夾留下_MEI<pid>2而照常完成)、
 //    'fake-nan'、'fake-inf'、'fake-neginf'(第2筆為python json.dumps所寫之NaN、Infinity、-Infinity)、'fake-null'(第2筆為null)、'fake-short'(少最後一筆)、
-//    'fake-hang'(模擬真exe卡住: 於暫存資料夾建_MEI<pid>2(本次之解壓資料夾)、_MEI<pid>3(建立時刻設為過去, 模擬先前之殘留)與_MEI<pid>22(模擬pid較長之他行程所用), 起一個子行程, 寫出半截之fpOut, 把兩個pid寫入exe旁往上三層之hang.pid, 然後等待至多12秒); 其餘值照常
+//    'fake-hang'(模擬真exe卡住: 於所得之暫存資料夾(GetTempPath, 同真exe)建_MEI<pid>2(解壓資料夾), 起一個子行程, 寫出半截之fpOut, 把兩個pid寫入exe旁往上三層之hang.pid, 然後等待至多12秒); 其餘值照常
 //  每次執行把收到之引數JSON與fpIn原文附加於exe旁往上三層之runs.log(各以'ARG '、'IN '起頭,各一行)
 let csSource = `
 using System;
@@ -31,13 +32,9 @@ class FakeKriging {
     }
     static void Hang(string fpOut, UTF8Encoding utf8) {
         int pid = Process.GetCurrentProcess().Id;
-        string fdTmp = Path.GetTempPath();
-        foreach (string sfx in new string[] { "2", "3", "22" }) {
-            string fd = Path.Combine(fdTmp, "_MEI" + pid + sfx);
-            Directory.CreateDirectory(Path.Combine(fd, "lib"));
-            File.WriteAllText(Path.Combine(fd, "lib", "a.dll"), "x", utf8);
-        }
-        Directory.SetCreationTimeUtc(Path.Combine(fdTmp, "_MEI" + pid + "3"), new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        string fd = Path.Combine(Path.GetTempPath(), "_MEI" + pid + "2");
+        Directory.CreateDirectory(Path.Combine(fd, "lib"));
+        File.WriteAllText(Path.Combine(fd, "lib", "a.dll"), "x", utf8);
         File.WriteAllText(fpOut, "[1,", utf8);
         ProcessStartInfo si = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "fake-child");
         si.UseShellExecute = false;
@@ -77,6 +74,9 @@ class FakeKriging {
             }
             sb.Append("]");
             if (mode == "fake-exit") { Console.WriteLine("fake-exit"); return 3; }
+            if (mode == "fake-exit-dirty") { Console.Write("fake-exit \\u0007 line1\\r\\n\\tline2 http://user:pw-9f3a@127.0.0.1/a password=pw-7c1d C:\\\\data\\\\in.json " + new string('k', 400)); return 3; }
+            if (mode == "fake-str") { File.WriteAllText(fpOut, "\\"line1\\\\nline2 password=pw-7c1d " + new string('k', 400) + "\\"", utf8); Console.WriteLine("success"); return 0; }
+            if (mode == "fake-tmp") { string fd = Path.Combine(Path.GetTempPath(), "_MEI" + Process.GetCurrentProcess().Id + "2"); Directory.CreateDirectory(fd); File.WriteAllText(Path.Combine(fd, "a.dll"), "x", utf8); }
             if (mode == "fake-noout") { Console.WriteLine("error: fake-noout"); return 0; }
             if (mode == "fake-badjson") { File.WriteAllText(fpOut, "{bad", utf8); Console.WriteLine("success"); return 0; }
             if (mode == "fake-obj") { File.WriteAllText(fpOut, "{\\"a\\":1}", utf8); Console.WriteLine("success"); return 0; }
@@ -170,7 +170,9 @@ function buildStubPkg(fdRoot, opt = {}) {
     let srcDir = opt.srcDir || 'src'
     let fdSrc = path.join(fdRoot, 'pkg', 'src')
     fs.mkdirSync(fdSrc, { recursive: true })
-    fs.copyFileSync(path.join(srcDir, 'WKriging.mjs'), path.join(fdSrc, 'WKriging.mjs'))
+    for (let fn of fs.readdirSync(srcDir).filter((v) => v.endsWith('.mjs') && v !== 'ensureBins.mjs')) {
+        fs.copyFileSync(path.join(srcDir, fn), path.join(fdSrc, fn))
+    }
     fs.writeFileSync(path.join(fdSrc, 'ensureBins.mjs'), `export default async () => {\n    globalThis.wkStubRuns.push('ensureBins')\n    throw Object.assign(new Error('stub'), { rejectText: '${STUB_REJECT}' })\n}\n`, 'utf8')
     globalThis.wkStubRuns = []
     return {
